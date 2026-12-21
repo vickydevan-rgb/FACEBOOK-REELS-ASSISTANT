@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_blue">#1D4ED8</color>
+    <color name="brand_blue_dark">#12307F</color>
+    <color name="brand_blue_container">#DDE5FF</color>
+    <color name="brand_on_blue_container">#0A1F55</color>
+    <color name="surface">#F7F8FC</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#4B5563</color>
+    <color name="success">#15803D</color>
+    <color name="warning">#B45309</color>
+    <color name="danger">#B91C1C</color>
+    <color name="white">#FFFFFF</color>
+</resources>

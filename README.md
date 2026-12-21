@@ -1,27 +1,266 @@
 # FACEBOOK REELS ASSISTANT
 
-Android Native Kotlin application.
+Asisten Android native (Kotlin) untuk membantu interaksi pada Facebook Reels melalui
+Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali pengguna
+(START / PAUSE / STOP) dan aplikasi tidak pernah melakukan Unlike.
 
-## Core Features
-- Auto Scroll
-- Auto Like with existing-like detection
-- Comment settings and templates
-- Image picker and preview
-- Prioritize first image in gallery (No. 1)
-- Configurable interaction intervals
-- START / PAUSE / STOP controls
-- Activity counter
-- Accessibility Service
+> **Status:** source code lengkap, unit/UI test lulus, APK berhasil dibangun.
+> Interaksi terhadap aplikasi Facebook asli belum dapat diuji di lingkungan ini
+> karena tidak tersedia perangkat/emulator Android. Lihat
+> [Pengujian manual yang diperlukan](#pengujian-manual-yang-diperlukan).
 
-## Development
-- Ubuntu
-- Kotlin
-- Android SDK
-- Gradle
-- GitHub
+---
 
-## Safety
-- Never automatically unlike
-- Prevent duplicate comments
-- User-controlled interactions
-- STOP immediately stops automation
+## Fitur
+
+| Fitur | Status |
+|---|---|
+| Auto Scroll dengan interval yang dapat diatur | Diimplementasikan, diuji otomatis (logika UI/state) |
+| Auto Like hanya jika belum disukai | Diimplementasikan dengan heuristik node, belum diuji di Facebook asli |
+| Deteksi status Like (liked / not liked / unknown) | Diimplementasikan + unit test |
+| Tidak pernah Auto Unlike | Dijamin oleh desain `LikeStateResolver` + unit test |
+| Template komentar (tambah / edit / hapus / pilih) | Diimplementasikan + UI test |
+| Jeda komentar | Diimplementasikan |
+| Mode komentar Otomatis / Konfirmasi / Manual | Diimplementasikan |
+| Anti komentar duplikat per Reel | Diimplementasikan (fingerprint + riwayat persisten) + unit test |
+| Image picker + preview + "Gambar Pertama" | Diimplementasikan + UI test |
+| Kontrol START / PAUSE / STOP | Diimplementasikan + unit test + UI test |
+| Counter Reel / Like / Komentar | Diimplementasikan + UI test |
+| Accessibility Service khusus Facebook Reels | Dikonfigurasi untuk `com.facebook.katana`; aktivasi di perangkat belum diuji |
+
+---
+
+## Batasan yang diketahui
+
+1. **Mengirim gambar sebagai komentar belum diimplementasikan.**
+   Picker, penyimpanan URI, "Gambar Pertama", dan preview sudah berfungsi, tetapi alur
+   lampiran gambar pada composer komentar Facebook tidak dapat diverifikasi di
+   lingkungan ini. Aplikasi tidak mengklaim fitur ini berhasil.
+2. **Heuristik tampilan Facebook dapat berubah.**
+   Facebook memakai view id yang diobfuscate. Detektor dibuat *fail-safe*: bila sinyal
+   Reels, tombol, atau status Like tidak jelas, aplikasi tidak melakukan tindakan dan
+   menulis alasan ke Log Aktivitas.
+3. **Belum diuji pada perangkat fisik.**
+   `adb` pada lingkungan ini gagal dijalankan (binary tidak kompatibel), tidak ada
+   emulator ARM64, sehingga instalasi dan perilaku terhadap aplikasi Facebook asli
+   memerlukan pengujian manual.
+4. **Hanya Facebook Reels.**
+   Accessibility Service dibatasi ke package `com.facebook.katana`.
+5. **Tidak melewati mekanisme keamanan Facebook.**
+   Tidak ada penyimpanan kredensial, tidak ada koneksi jaringan (aplikasi tidak memiliki
+   izin INTERNET).
+6. **Bahasa UI: Indonesia.**
+
+---
+
+## Kebutuhan build
+
+- JDK 17
+- Gradle 8.9 (wrapper 8.9 disertakan) atau Gradle sistem
+- Android SDK Platform 35 (`android.jar`)
+- Android Build Tools 35.0.0
+- `local.properties` berisi lokasi SDK, contoh:
+  ```properties
+  sdk.dir=/opt/android-sdk
+  ```
+
+Pada lingkungan ARM64, AGP membutuhkan `aapt2` yang kompatibel. Di mesin ini diatur
+lewat properti lokal (bukan bagian repository):
+
+```properties
+# ~/.gradle/gradle.properties
+android.aapt2FromMavenOverride=/opt/android-sdk/build-tools/35.0.0/aapt2
+```
+
+## Build
+
+```bash
+# Debug APK (installable)
+gradle :app:assembleDebug
+# atau: ./gradlew :app:assembleDebug
+
+# Release APK (unsigned, perlu signing)
+gradle :app:assembleRelease
+
+# Unit test + test UI Robolectric
+gradle :app:testDebugUnitTest
+
+# Android Lint
+gradle :app:lintDebug
+```
+
+Hasil build:
+
+- `app/build/outputs/apk/debug/app-debug.apk`
+- `app/build/outputs/apk/release/app-release-unsigned.apk`
+- Salinan artefak yang sudah diverifikasi ada di [`dist/`](dist/) beserta `SHA256SUMS.txt`.
+
+### Signing release
+
+Belum ada konfigurasi signing di repository (jangan commit keystore). Untuk menandatangani:
+
+```bash
+keytool -genkeypair -v -keystore release.keystore -alias fbreels \
+  -keyalg RSA -keysize 2048 -validity 10000
+apksigner sign --ks release.keystore \
+  --out dist/app-release-signed.apk dist/facebook-reels-assistant-release-unsigned.apk
+```
+
+Debug APK di `dist/` sudah ditandatangani dengan debug key sehingga bisa langsung
+di-install untuk pengujian.
+
+## Instalasi
+
+1. Install APK debug:
+   ```bash
+   adb install -r dist/facebook-reels-assistant-debug.apk
+   ```
+   atau buka file APK dari perangkat.
+2. Buka aplikasi.
+3. Aktifkan **Layanan Aksesibilitas**:
+   - Tekan "Buka Pengaturan Aksesibilitas", lalu aktifkan **Facebook Reels Assistant**.
+   - Status di aplikasi harus berubah menjadi **Aktif**.
+4. Buka Facebook, masuk ke Reels, lalu kembali ke aplikasi untuk mengatur fitur dan
+   menekan **MULAI** (atau mulai lalu pindah ke Facebook).
+
+## Penggunaan
+
+1. **Auto Scroll** – atur interval (3–60 detik).
+2. **Auto Like** – aktifkan bila diinginkan. Aplikasi hanya menekan Like jika node
+   menunjukkan Reel *belum* disukai; status yang tidak jelas dilewati.
+3. **Comment Assistant**
+   - Tambahkan template melalui "Kelola Template".
+   - Pilih template dan jeda.
+   - Pilih mode:
+     - **Otomatis** – komentar dikirim langsung setelah diisi.
+     - **Konfirmasi** – notifikasi muncul dengan aksi Kirim / Batal (butuh izin
+       notifikasi Android 13+).
+     - **Manual** – komentar hanya diisi; pengguna yang mengirim.
+   - Satu Reel hanya diproses sekali per sesi/riwayat.
+4. **Gambar Komentar** – pilih dari galeri atau "Gambar Pertama" (gambar terbaru,
+   biasanya kiri atas pada galeri yang diurutkan terbaru). Preview ditampilkan.
+5. **Panel kontrol**
+   - **MULAI** – menjalankan; setelah jeda berubah menjadi **LANJUTKAN**.
+   - **JEDA** – menghentikan sementara tanpa kehilangan progres.
+   - **HENTIKAN** – menghentikan total: loop dibatalkan, jeda dibatalkan, konfirmasi
+     komentar tertunda dibatalkan, notifikasi dihapus.
+
+## Izin aplikasi
+
+| Izin | Kegunaan |
+|---|---|
+| Accessibility Service (`BIND_ACCESSIBILITY_SERVICE`) | Membaca node tampilan Facebook dan melakukan aksi |
+| `POST_NOTIFICATIONS` | Notifikasi konfirmasi komentar (opsional) |
+| `READ_MEDIA_IMAGES` / `READ_MEDIA_VISUAL_USER_SELECTED` / `READ_EXTERNAL_STORAGE` | Hanya untuk fitur "Gambar Pertama" |
+
+Aplikasi **tidak** memiliki izin INTERNET dan tidak menyimpan kredensial Facebook.
+
+## Keamanan & desain kontrol
+
+- Accessibility Service dibatasi ke `com.facebook.katana` (`android:packageNames`).
+- Setiap aksi memeriksa bahwa root node berasal dari package Facebook.
+- Like: `LIKED` → tidak ada aksi; `UNKNOWN` → lewati; tidak pernah menekan tombol yang
+  berstatus liked/unlike.
+- Komentar: nonaktif secara default, mode default **Konfirmasi**, template wajib dipilih,
+  anti-duplikat berbasis fingerprint Reel (Jaccard similarity) dan riwayat persisten.
+- START/PAUSE/STOP memakai state machine dengan *generation token*; STOP menaikkan
+  generation sehingga seluruh delay dan aksi tertunda berhenti.
+- Tidak ada data yang dikirim keluar perangkat.
+
+## Arsitektur
+
+```
+app/src/main/java/com/vickydevan/fbreelsassistant/
+├── MainActivity.kt                  # panel kontrol, pengaturan, statistik, picker
+├── FbReelsApplication.kt            # komposisi repository
+├── accessibility/
+│   ├── FacebookReelsAccessibilityService.kt
+│   └── AccessibilityUtils.kt
+├── automation/
+│   ├── AutomationController.kt      # state machine RUNNING/PAUSED/IDLE + counter
+│   ├── ReelsAutomationEngine.kt     # loop aksi, delay, STOP semantics
+│   ├── ReelsDetector.kt             # heuristik node Facebook
+│   ├── ReelSignature.kt             # fingerprint + riwayat anti-duplikat
+│   ├── LikeStateResolver.kt         # liked / not liked / unknown
+│   ├── CommentConfirmationGate.kt   # jembatan notifikasi konfirmasi
+│   ├── CommentConfirmationReceiver.kt
+│   └── AutomationLog.kt
+├── data/
+│   ├── AppSettings.kt
+│   ├── SettingsRepository.kt
+│   ├── CommentTemplate.kt
+│   ├── TemplateCodec.kt
+│   ├── CommentTemplateRepository.kt
+│   └── ReelHistoryStore.kt
+├── ui/                              # TemplateManagerActivity + adapter
+└── util/                            # NotificationHelper, ImageUtils
+```
+
+Alur singkat:
+
+1. `AutomationController.start()` → status `RUNNING` (generation baru bila dari IDLE).
+2. `ReelsAutomationEngine` (di dalam service) mengamati status dan menjalankan loop.
+3. Setiap siklus: deteksi konteks Reels → identifikasi Reel → Like/Komentar (sekali per Reel)
+   → scroll sesuai interval.
+4. `pause()` → loop menunggu tanpa menghabiskan sisa interval.
+5. `stop()` → generation berubah, job dibatalkan, konfirmasi tertunda dijawab "Batal".
+
+## Hasil pengujian
+
+Dijalankan di repository ini:
+
+```text
+gradle :app:testDebugUnitTest   → BUILD SUCCESSFUL
+gradle :app:assembleDebug       → BUILD SUCCESSFUL
+gradle :app:assembleRelease     → BUILD SUCCESSFUL
+gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
+```
+
+**41 test lulus** (0 gagal):
+
+- `AutomationControllerTest` (6) – transisi START/PAUSE/STOP, generation, counter.
+- `ReelSignatureTest` (10) – fingerprint, Jaccard, riwayat, codec.
+- `LikeStateResolverTest` (7) – liked/unliked/unknown, label Indonesia/Inggris.
+- `TemplateCodecTest` (5) – JSON template, data rusak, duplikat.
+- `AppSettingsTest` (5) – validasi interval, default aman, parsing mode.
+- `MainActivityTest` (5, Robolectric) – panel kontrol, dialog aksesibilitas, switch,
+  statistik, dropdown template.
+- `TemplateManagerActivityTest` (3, Robolectric) – daftar template, empty state,
+  tambah template lewat dialog.
+
+Verifikasi APK:
+
+- `aapt dump badging` – package, versionName 1.0.0, minSdk 26, targetSdk 35.
+- `zipalign -c 4` – OK untuk debug dan release.
+- `apksigner verify` – debug APK tervalidasi (debug key); release APK memang unsigned.
+
+Lint tersisa hanya warning non-fungsional: versi dependensi yang lebih baru tersedia,
+ukuran layout utama > 80 view, saran compound drawable, dan monochrome launcher icon
+pada varian non-v33.
+
+## Pengujian manual yang diperlukan
+
+Belum dapat diuji tanpa perangkat fisik/emulator dengan aplikasi Facebook asli:
+
+1. Aktivasi Accessibility Service sampai status **Aktif**.
+2. Auto Scroll pada Reels: tiap interval, lalu ubah interval.
+3. JEDA berhenti menggulir; LANJUTKAN melanjutkan; HENTIKAN menghentikan total.
+4. HENTIKAN saat notifikasi konfirmasi komentar tampil → tidak ada komentar terkirim.
+5. Auto Like pada Reel yang belum disukai → Like muncul, counter bertambah.
+6. Auto Like pada Reel yang sudah disukai → tidak ada perubahan (tidak pernah unlike).
+7. Reel dengan status Like tidak jelas → log "dilewati", tidak ada aksi.
+8. Komentar mode Konfirmasi → Kirim mengirim satu kali, Batal tidak mengirim.
+9. Komentar duplikat: kembali ke Reel yang sama → tidak ada komentar kedua.
+10. Mode Manual → kolom terisi tetapi tidak terkirim otomatis.
+11. Picker gambar: pilih dari galeri, "Gambar Pertama", preview, hapus.
+12. Tidak ada aksi saat aplikasi lain aktif atau Facebook bukan di layar Reels.
+13. Perilaku saat izin notifikasi ditolak → mode konfirmasi aman dilewati.
+14. Rotasi layar, layar mati/nyala, dan service dimatikan saat berjalan.
+
+## Catatan pengembangan
+
+- `dist/` berisi APK hasil build yang sudah diverifikasi; file build lain ada di
+  `app/build/outputs/`.
+- Repository ini hanya menyentuh proyek FACEBOOK-REELS-ASSISTANT; repository
+  REELS-ASSISTANT (Instagram) tidak diubah.
+- Gunakan aplikasi secara wajar dan sesuai ketentuan Facebook.

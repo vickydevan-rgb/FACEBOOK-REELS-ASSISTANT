@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Facebook Reels Assistant</string>
+    <string name="app_tagline">Alat bantu interaksi Facebook Reels</string>
+
+    <!-- Accessibility -->
+    <string name="accessibility_title">Layanan Aksesibilitas</string>
+    <string name="accessibility_active">Aktif</string>
+    <string name="accessibility_inactive">Tidak aktif</string>
+    <string name="accessibility_description">Layanan ini diperlukan agar aplikasi dapat membaca tampilan Facebook Reels dan melakukan tindakan otomatis yang Anda kendalikan.</string>
+    <string name="accessibility_open_settings">Buka Pengaturan Aksesibilitas</string>
+    <string name="accessibility_required_title">Layanan aksesibilitas belum aktif</string>
+    <string name="accessibility_required_message">Aktifkan \"Facebook Reels Assistant\" di pengaturan aksesibilitas Android terlebih dahulu, lalu kembali ke aplikasi ini.</string>
+    <string name="accessibility_service_label">Facebook Reels Assistant</string>
+    <string name="accessibility_service_description">Membaca tampilan Facebook Reels untuk menjalankan Auto Scroll, Auto Like, dan komentar yang Anda konfigurasi. Tidak ada data yang dikirim keluar perangkat.</string>
+
+    <!-- Control panel -->
+    <string name="control_panel">Panel Kontrol</string>
+    <string name="status_idle">Berhenti</string>
+    <string name="status_running">Berjalan</string>
+    <string name="status_paused">Dijeda</string>
+    <string name="action_start">MULAI</string>
+    <string name="action_resume">LANJUTKAN</string>
+    <string name="action_pause">JEDA</string>
+    <string name="action_stop">HENTIKAN</string>
+    <string name="action_reset">Reset</string>
+    <string name="control_hint">Otomatisasi hanya berjalan saat layanan aktif dan Anda menekan MULAI.</string>
+    <string name="enable_one_feature">Aktifkan minimal satu fitur otomatis terlebih dahulu.</string>
+
+    <!-- Stats -->
+    <string name="stats_title">Statistik Aktivitas</string>
+    <string name="stat_reels">Reel diproses</string>
+    <string name="stat_likes">Like diberikan</string>
+    <string name="stat_comments">Komentar terkirim</string>
+
+    <!-- Auto scroll -->
+    <string name="auto_scroll_title">Auto Scroll</string>
+    <string name="auto_scroll_description">Menggulir Reel otomatis sesuai interval.</string>
+
+    <!-- Auto like -->
+    <string name="auto_like_title">Auto Like</string>
+    <string name="auto_like_description">Memberi Like hanya jika Reel belum disukai. Aplikasi tidak pernah melakukan Unlike.</string>
+    <string name="auto_like_note">Jika status Like tidak dapat dipastikan, Reel dilewati.</string>
+
+    <!-- Comments -->
+    <string name="comments_title">Comment Assistant</string>
+    <string name="comments_enable">Aktifkan komentar otomatis</string>
+    <string name="comments_template">Template komentar</string>
+    <string name="comments_manage_templates">Kelola Template</string>
+    <string name="comments_mode">Mode komentar</string>
+    <string name="mode_auto">Otomatis</string>
+    <string name="mode_confirm">Konfirmasi</string>
+    <string name="mode_manual">Manual</string>
+    <string name="comments_mode_note">Konfirmasi: kirim dari notifikasi. Manual: komentar diisi, Anda yang mengirim.</string>
+    <string name="template_none_selected">Tidak ada template dipilih</string>
+    <string name="template_select_hint">Pilih template</string>
+    <string name="notification_permission_hint">Izinkan notifikasi agar mode konfirmasi dapat digunakan.</string>
+
+    <!-- Image picker -->
+    <string name="image_title">Gambar Komentar</string>
+    <string name="image_pick">Pilih Gambar</string>
+    <string name="image_first">Gambar Pertama</string>
+    <string name="image_remove">Hapus</string>
+    <string name="image_empty">Belum ada gambar dipilih</string>
+    <string name="image_note">Gambar disimpan untuk pratinjau. Mengirim gambar sebagai komentar bergantung pada tampilan Facebook dan belum diimplementasikan karena belum dapat diverifikasi.</string>
+    <string name="image_selected">Gambar berhasil dipilih.</string>
+    <string name="first_image_selected">Gambar pertama galeri dipilih.</string>
+    <string name="no_gallery_image">Tidak ada gambar yang ditemukan di galeri.</string>
+    <string name="media_permission_required">Izin akses galeri diperlukan untuk memilih gambar pertama.</string>
+    <string name="image_load_failed">Gambar tidak dapat dibuka.</string>
+
+    <!-- Log -->
+    <string name="log_title">Log Aktivitas</string>
+    <string name="log_clear">Bersihkan</string>
+    <string name="log_empty">Belum ada aktivitas.</string>
+
+    <!-- Template manager -->
+    <string name="template_manager_title">Template Komentar</string>
+    <string name="template_add">Tambah template</string>
+    <string name="template_edit">Edit template</string>
+    <string name="template_delete_title">Hapus template?</string>
+    <string name="template_delete_message">Template ini akan dihapus permanen.</string>
+    <string name="template_empty">Belum ada template komentar.</string>
+    <string name="template_hint">Isi komentar</string>
+    <string name="template_save">Simpan</string>
+    <string name="template_cancel">Batal</string>
+    <string name="template_delete">Hapus</string>
+    <string name="template_edit_action">Edit template</string>
+    <string name="template_delete_action">Hapus template</string>
+    <string name="template_error_empty">Template tidak boleh kosong.</string>
+
+    <!-- Dialogs -->
+    <string name="dialog_open_settings">Buka Pengaturan</string>
+    <string name="dialog_cancel">Batal</string>
+
+    <!-- Slider labels -->
+    <string name="interval_value" tools:ignore="PluralsCandidate">Interval: %1$d detik</string>
+    <string name="comment_delay_value" tools:ignore="PluralsCandidate">Jeda: %1$d detik</string>
+
+    <!-- Notifications -->
+    <string name="notification_channel_comments">Konfirmasi Komentar</string>
+    <string name="notification_channel_comments_description">Notifikasi untuk menyetujui atau membatalkan komentar sebelum dikirim.</string>
+    <string name="notification_confirm_title">Konfirmasi komentar</string>
+    <string name="notification_action_send">Kirim</string>
+    <string name="notification_action_cancel">Batal</string>
+</resources>
