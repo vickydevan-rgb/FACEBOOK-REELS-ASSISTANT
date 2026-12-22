@@ -47,12 +47,16 @@ object AutomationController {
     fun pause() {
         if (_status.value == AutomationStatus.RUNNING) {
             _status.value = AutomationStatus.PAUSED
+            AutomationLog.info("Automation Paused")
         }
     }
 
     fun stop() {
         generation.incrementAndGet()
-        _status.value = AutomationStatus.IDLE
+        if (_status.value != AutomationStatus.IDLE) {
+            _status.value = AutomationStatus.IDLE
+            AutomationLog.info("Automation Stopped")
+        }
     }
 
     /**

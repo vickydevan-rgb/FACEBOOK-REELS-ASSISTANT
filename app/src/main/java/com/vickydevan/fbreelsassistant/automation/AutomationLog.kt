@@ -22,12 +22,23 @@ object AutomationLog {
 
     fun error(message: String) = append("ERROR", message)
 
+    fun success(message: String) = append("SUCCESS", message)
+
     fun clear() {
         _lines.value = emptyList()
     }
 
     private fun append(level: String, message: String) {
         val line = "${LocalTime.now().format(TIME_FORMAT)} [$level] $message"
-        _lines.update { current -> (current + line).takeLast(MAX_LINES) }
+        val entry = "[$level] $message"
+        _lines.update { current ->
+            // Collapse repeated identical entries (e.g. Facebook content-changed
+            // events); the timestamp would otherwise make every line unique.
+            if (current.lastOrNull()?.endsWith(entry) == true) {
+                current
+            } else {
+                (current + line).takeLast(MAX_LINES)
+            }
+        }
     }
 }

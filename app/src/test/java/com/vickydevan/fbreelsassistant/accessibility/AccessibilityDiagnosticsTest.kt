@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import android.view.accessibility.AccessibilityEvent
 
 class AccessibilityDiagnosticsTest {
 
@@ -43,28 +44,54 @@ class AccessibilityDiagnosticsTest {
     fun `service connection is logged without claiming Facebook is detected`() {
         diagnostics.onServiceConnected()
 
-        assertTrue(logs.contains("Layanan aksesibilitas terhubung"))
+        assertTrue(logs.contains("Accessibility Service Connected"))
         assertFalse(logs.contains("Facebook foreground terdeteksi"))
+        assertFalse(logs.contains("Facebook Package Detected"))
     }
 
     @Test
     fun `Facebook event records type package and active window`() {
         sendEvent()
 
-        assertTrue(logs.contains("Accessibility event diterima"))
-        assertTrue(logs.contains("Event type: TYPE_WINDOW_STATE_CHANGED"))
-        assertTrue(logs.contains("Event package: $FACEBOOK_PACKAGE"))
-        assertTrue(logs.contains("Active package: $FACEBOOK_PACKAGE"))
-        assertTrue(logs.contains("Active window: tersedia"))
-        assertTrue(logs.contains("Facebook foreground terdeteksi"))
+        assertTrue(
+            logs.contains(
+                "Event TYPE_WINDOW_STATE_CHANGED: $FACEBOOK_PACKAGE | window: $FACEBOOK_PACKAGE"
+            )
+        )
+        assertTrue(logs.contains("Facebook Package Detected"))
+        assertTrue(logs.contains("Facebook Window Changed"))
+    }
+
+    @Test
+    fun `Facebook scroll event is logged`() {
+        sendEvent(
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            eventTypeName = "TYPE_VIEW_SCROLLED",
+        )
+
+        assertTrue(logs.contains("Facebook Scroll Event Received"))
+    }
+
+    @Test
+    fun `Facebook window change is logged`() {
+        sendEvent(
+            eventType = AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            eventTypeName = "TYPE_WINDOWS_CHANGED",
+        )
+
+        assertTrue(logs.contains("Facebook Window Changed"))
     }
 
     @Test
     fun `null active window is reported and not treated as Facebook`() {
         sendEvent(activeWindow = { ActiveWindowInfo(packageName = null, available = false) })
 
-        assertTrue(logs.contains("Active window: tidak tersedia"))
-        assertTrue(logs.contains("Active package: ${AccessibilityDiagnostics.PACKAGE_UNAVAILABLE}"))
+        assertTrue(
+            logs.contains(
+                "Event TYPE_WINDOW_STATE_CHANGED: $FACEBOOK_PACKAGE " +
+                    "| window: ${AccessibilityDiagnostics.PACKAGE_UNAVAILABLE} (tidak tersedia)"
+            )
+        )
         assertFalse(logs.contains("Facebook foreground terdeteksi"))
     }
 
@@ -73,7 +100,11 @@ class AccessibilityDiagnosticsTest {
         sendEvent(activeWindow = { throw IllegalStateException("boom") })
 
         assertTrue(logs.any { it.startsWith("ERROR: Gagal membaca active window: boom") })
-        assertTrue(logs.contains("Active window: tidak tersedia"))
+        assertTrue(
+            logs.any {
+                it.contains("window: ${AccessibilityDiagnostics.PACKAGE_UNAVAILABLE} (tidak tersedia)")
+            }
+        )
         assertFalse(logs.contains("Facebook foreground terdeteksi"))
     }
 
@@ -109,7 +140,7 @@ class AccessibilityDiagnosticsTest {
         sendEvent()
 
         assertEquals(afterFirst, logs.size)
-        assertEquals(1, logs.count { it == "Accessibility event diterima" })
+        assertEquals(1, logs.count { it.startsWith("Event ") })
     }
 
     @Test
@@ -118,7 +149,7 @@ class AccessibilityDiagnosticsTest {
         clock += 1_500L
         sendEvent()
 
-        assertEquals(2, logs.count { it == "Accessibility event diterima" })
+        assertEquals(2, logs.count { it.startsWith("Event ") })
     }
 
     @Test
@@ -134,7 +165,7 @@ class AccessibilityDiagnosticsTest {
         clock += 1_500L
         sendEvent()
 
-        assertEquals(2, logs.count { it == "Facebook foreground terdeteksi" })
+        assertEquals(2, logs.count { it == "Facebook Package Detected" })
         assertEquals(1, logs.count { it == "Aplikasi Assistant foreground" })
     }
 

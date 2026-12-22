@@ -44,11 +44,16 @@ class FacebookReelsAccessibilityService : AccessibilityService() {
         if (event == null) return
         try {
             val eventPackage = event.packageName?.toString()
-            // Events from our own UI are only interesting when the foreground
-            // app actually changes. Skipping content changes also prevents the
-            // log TextView update from feeding events back into the log.
-            if (eventPackage == packageName && !isForegroundEvent(event.eventType)) return
+            val disposition = AccessibilityEventPolicy.classify(
+                eventType = event.eventType,
+                eventPackage = eventPackage,
+                assistantPackage = packageName,
+                facebookPackage = ReelsDetector.FACEBOOK_PACKAGE,
+            )
+            if (disposition == AccessibilityEventDisposition.IGNORE) return
 
+            // The diagnostics object throttles identical events and reads the
+            // active window lazily, so this stays cheap on the callback thread.
             diagnostics.onEvent(
                 eventType = event.eventType,
                 eventTypeName = AccessibilityEvent.eventTypeToString(event.eventType),
@@ -60,6 +65,12 @@ class FacebookReelsAccessibilityService : AccessibilityService() {
                     available = root != null,
                 )
             }
+
+            if (disposition == AccessibilityEventDisposition.FACEBOOK) {
+                // Only a wake-up signal: the engine's single loop runs the
+                // actual detection, so events and polling never process twice.
+                engine?.onFacebookAccessibilityEvent()
+            }
         } catch (throwable: Throwable) {
             AutomationLog.error(
                 "Gagal memproses accessibility event: " +
@@ -68,12 +79,8 @@ class FacebookReelsAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isForegroundEvent(eventType: Int): Boolean =
-        eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
-
     override fun onInterrupt() {
-        AutomationLog.warn("Layanan diinterupsi - otomatisasi dijeda")
+        AutomationLog.info("Automation Paused")
         AutomationController.pause()
     }
 

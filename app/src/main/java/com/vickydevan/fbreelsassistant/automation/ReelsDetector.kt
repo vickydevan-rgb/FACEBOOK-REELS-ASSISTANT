@@ -6,6 +6,36 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 
+/** Why the Reels heuristic accepted or rejected the current window. */
+enum class ReelsDetectionReason(val label: String) {
+    NO_ACTIVE_WINDOW("window aktif tidak tersedia"),
+    NOT_FACEBOOK_WINDOW("bukan package Facebook"),
+    MISSING_LIKE_AND_COMMENT("tombol Like dan Komentar tidak ditemukan"),
+    MISSING_LIKE("tombol Like tidak ditemukan"),
+    MISSING_COMMENT("tombol Komentar tidak ditemukan"),
+    FEED_COMPOSER_VISIBLE("composer feed terlihat"),
+    VERTICAL_ACTION_RAIL("rail aksi vertikal Like/Komentar"),
+    FEED_NAVIGATION_VISIBLE("navigasi bawah feed terlihat"),
+    HORIZONTAL_ACTION_ROW("baris aksi Like/Komentar horizontal"),
+    REEL_SIGNAL_MISSING("sinyal Reels tidak ditemukan"),
+    REEL_SIGNAL_PRESENT("label Reels ditemukan"),
+
+    // Diagnostik tambahan yang melengkapi laporan deteksi tanpa mengubah
+    // keputusan terminal [diagnose] (validasi feed-bukan-Reels tetap dipertahankan).
+    FACEBOOK_PACKAGE_MATCH("package Facebook cocok"),
+    FACEBOOK_WINDOW_DETECTED("jendela Facebook terdeteksi"),
+    REELS_HEADER_DETECTED("header Reels terdeteksi"),
+    ACTION_RAIL_DETECTED("rail aksi vertikal terdeteksi"),
+    REELS_CONFIRMED("Reels dikonfirmasi"),
+    REELS_REJECTED_REASON("alasan penolakan Reels"),
+}
+
+/** Result of [ReelsDetector.diagnose]; [reason] is meant for the activity log. */
+data class ReelsDetection(
+    val isReels: Boolean,
+    val reason: ReelsDetectionReason,
+)
+
 /**
  * All heuristics that read the Facebook accessibility tree live here.
  *
@@ -42,9 +72,18 @@ object ReelsDetector {
      * Facebook frequently exposes Reels through a pager whose accessibility
      * node is not marked scrollable.
      */
-    fun isFacebookReels(root: AccessibilityNodeInfo?): Boolean {
-        root ?: return false
-        if (!isFacebookWindow(root)) return false
+    fun isFacebookReels(root: AccessibilityNodeInfo?): Boolean = diagnose(root).isReels
+
+    /**
+     * Same decision as [isFacebookReels], but also reports which condition
+     * decided it. The reason is logged (throttled) by the automation engine, so
+     * a "Reels not detected" report can be traced without dumping the tree.
+     */
+    fun diagnose(root: AccessibilityNodeInfo?): ReelsDetection {
+        root ?: return ReelsDetection(false, ReelsDetectionReason.NO_ACTIVE_WINDOW)
+        if (!isFacebookWindow(root)) {
+            return ReelsDetection(false, ReelsDetectionReason.NOT_FACEBOOK_WINDOW)
+        }
 
         val rootRect = Rect().also { root.getBoundsInScreen(it) }
         val rootHeight = max(1, rootRect.height())
@@ -73,10 +112,15 @@ object ReelsDetector {
             if (clickable != null) {
                 val clickableRect = Rect().also { clickable.getBoundsInScreen(it) }
                 if (!clickableRect.isEmpty) {
-                    when {
-                        matchesLikeLabel(description) -> likeRects += clickableRect
-                        matchesCommentLabel(description) -> commentRects += clickableRect
-                    }
+                    // Some Facebook builds expose the action captions as text
+                    // on the clickable button instead of a content description.
+                    // Only the button itself is trusted, never a caption node.
+                    val likeLabel = matchesLikeLabel(description) ||
+                        (node.isClickable && matchesLikeLabel(text))
+                    val commentLabel = matchesCommentLabel(description) ||
+                        (node.isClickable && matchesCommentLabel(text))
+                    if (likeLabel) likeRects += clickableRect
+                    if (commentLabel) commentRects += clickableRect
                 }
                 if (matchesFeedNavLabel(text) || matchesFeedNavLabel(description)) {
                     feedNavLabels += feedNavKey(text.ifEmpty { description })
@@ -87,23 +131,40 @@ object ReelsDetector {
             }
         }
 
-        if (likeRects.isEmpty() || commentRects.isEmpty()) return false
+        if (likeRects.isEmpty() && commentRects.isEmpty()) {
+            return ReelsDetection(false, ReelsDetectionReason.MISSING_LIKE_AND_COMMENT)
+        }
+        if (likeRects.isEmpty()) {
+            return ReelsDetection(false, ReelsDetectionReason.MISSING_LIKE)
+        }
+        if (commentRects.isEmpty()) {
+            return ReelsDetection(false, ReelsDetectionReason.MISSING_COMMENT)
+        }
 
         // Feed composer is never part of the full-screen Reels viewer.
-        if (feedComposerSignal) return false
+        if (feedComposerSignal) {
+            return ReelsDetection(false, ReelsDetectionReason.FEED_COMPOSER_VISIBLE)
+        }
 
-        val hasVerticalRail = hasVerticalActionRail(likeRects, commentRects, rootRect)
-        if (hasVerticalRail) {
+        if (hasVerticalActionRail(likeRects, commentRects, rootRect)) {
             // Strongest structural signal: right-edge vertical action rail.
             // It wins even if Facebook keeps the bottom navigation visible.
-            return true
+            return ReelsDetection(true, ReelsDetectionReason.VERTICAL_ACTION_RAIL)
         }
 
         // Without the rail, require a Reels label and explicit absence of feed
         // chrome / horizontal post action rows.
-        if (feedNavLabels.size >= MIN_FEED_NAV_LABELS) return false
-        if (hasHorizontalActionRow(likeRects, commentRects, rootRect)) return false
-        return reelSignal
+        if (feedNavLabels.size >= MIN_FEED_NAV_LABELS) {
+            return ReelsDetection(false, ReelsDetectionReason.FEED_NAVIGATION_VISIBLE)
+        }
+        if (hasHorizontalActionRow(likeRects, commentRects, rootRect)) {
+            return ReelsDetection(false, ReelsDetectionReason.HORIZONTAL_ACTION_ROW)
+        }
+        return if (reelSignal) {
+            ReelsDetection(true, ReelsDetectionReason.REEL_SIGNAL_PRESENT)
+        } else {
+            ReelsDetection(false, ReelsDetectionReason.REEL_SIGNAL_MISSING)
+        }
     }
 
     // ------------------------------------------------------------- fingerprint

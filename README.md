@@ -28,7 +28,9 @@ Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali penggun
 | Kontrol START / PAUSE / STOP | Diimplementasikan + unit test + UI test |
 | Counter Reel / Like / Komentar | Diimplementasikan + UI test |
 | Accessibility Service khusus Facebook Reels | Dikonfigurasi untuk `com.facebook.katana` (+ package Assistant untuk diagnostik foreground); aktivasi di perangkat belum diuji |
-| Diagnostik event aksesibilitas di Log Aktivitas | Diimplementasikan + unit test (throttling, active window, klasifikasi foreground) |
+| Deteksi dipicu event + polling | Event window/content/scroll Facebook mempercepat siklus; hanya satu loop otomatis (tanpa proses ganda) + unit test sinyal conflated |
+| Diagnostik event aksesibilitas di Log Aktivitas | Diimplementasikan + unit test (ringkasan satu baris, throttling, active window, klasifikasi foreground) |
+| Diagnostik alasan deteksi Reels | `ReelsDetector.diagnose()` melaporkan alasan diterima/ditolak; engine menulis perubahan alasan ke log tanpa spam |
 
 ---
 
@@ -186,6 +188,7 @@ app/src/main/java/com/vickydevan/fbreelsassistant/
 ├── FbReelsApplication.kt            # komposisi repository
 ├── accessibility/
 │   ├── FacebookReelsAccessibilityService.kt
+│   ├── AccessibilityEventPolicy.kt  # routing event: Facebook / diagnostik / abaikan
 │   ├── AccessibilityDiagnostics.kt  # event log, active window, foreground
 │   └── AccessibilityUtils.kt
 ├── automation/
@@ -228,20 +231,28 @@ gradle :app:assembleRelease     → BUILD SUCCESSFUL
 gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
 ```
 
-**91 test lulus** (0 gagal):
+**115 test lulus** (0 gagal):
 
-- `AccessibilityDiagnosticsTest` (11) – event type/package, active window tersedia
-  atau null, kegagalan membaca root, klasifikasi foreground, throttling event
-  berulang, dan service terputus.
-- `AccessibilityServiceConfigTest` (1, Robolectric) – event type, flag, package,
-  capability, dan notification timeout pada konfigurasi service.
+- `AccessibilityDiagnosticsTest` (11) – ringkasan event type/package, active window
+  tersedia atau null, kegagalan membaca root, klasifikasi foreground, throttling
+  event berulang, dan service terputus.
+- `AccessibilityEventPolicyTest` (6) – hanya event Facebook (window, content,
+  scroll, windows changed) yang diteruskan; event Assistant/aplikasi lain tidak.
+- `AccessibilityServiceConfigTest` (1, Robolectric) – event type, flag, daftar
+  package, capability, dan notification timeout pada konfigurasi service.
 - `AccessibilityUtilsTest` (5) – status service dari Settings dan AccessibilityManager.
 - `AutomationControllerTest` (6) – transisi START/PAUSE/STOP, generation, counter.
-- `AutomationLogTest` (3) – StateFlow diperbarui, batas 50 baris, clear.
+- `AutomationLogTest` (6) – StateFlow diperbarui, batas 50 baris, clear, dan
+  penggabungan pesan identik berurutan.
 - `ReelScrollerTest` (11) – scroll node/gesture, verifikasi perubahan Reel, STOP/PAUSE.
 - `ReelSignatureTest` (10) – fingerprint, Jaccard, riwayat, codec.
+- `ReelsEventSignalTest` (3) – burst event digabung menjadi satu wake-up (tidak ada
+  proses ganda), timeout, dan clear.
 - `LikeStateResolverTest` (7) – liked/unliked/unknown, label Indonesia/Inggris.
 - `ReelsDetectorTest` (13) – deteksi layar Reels dan elemen pendukung.
+- `ReelsDetectorDiagnosticsTest` (12) – alasan diterima/ditolak: window kosong,
+  package bukan Facebook, Like/Komentar hilang, composer feed, navigasi feed,
+  baris aksi horizontal, rail vertikal, sinyal Reels, dan label teks.
 - `ReelsDetectorLabelsTest` (5) – label tombol lampiran, konfirmasi picker, kotak
   gambar, pratinjau lampiran, dan penolakan label yang tidak relevan (avatar).
 - `TemplateCodecTest` (5) – JSON template, data rusak, duplikat.
@@ -253,13 +264,17 @@ gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
 
 Verifikasi APK:
 
-- `aapt dump badging` – package, versionName 1.0.0, minSdk 26, targetSdk 35.
+- `aapt dump badging` – package, versionName 1.0.1, minSdk 26, targetSdk 35.
 - `zipalign -c 4` – OK untuk APK debug di `dist/`.
 - `apksigner verify` – APK debug di `dist/` tervalidasi (debug key).
 
 Lint tersisa hanya warning non-fungsional: versi dependensi yang lebih baru tersedia,
 ukuran layout utama > 80 view, saran compound drawable, dan monochrome launcher icon
 pada varian non-v33.
+
+Unit test Robolectric dijalankan pada SDK 34. Runtime native Robolectric untuk SDK 35
+tidak tersedia pada lingkungan aarch64 ini, sehingga kompatibilitas `targetSdk 35`
+diverifikasi lewat build, Lint, dan konfigurasi XML (bukan klaim pengujian perangkat).
 
 ## Pengujian manual yang diperlukan
 

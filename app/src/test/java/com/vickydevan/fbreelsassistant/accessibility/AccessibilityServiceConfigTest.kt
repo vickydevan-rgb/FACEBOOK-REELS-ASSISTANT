@@ -31,14 +31,39 @@ class AccessibilityServiceConfigTest {
 
         val packageNames = parser.getAttributeValue(ANDROID_NS, "packageNames")
         assertNotNull(packageNames)
-        assertTrue(packageNames!!.contains("com.facebook.katana"))
-        assertTrue(packageNames.contains(context.packageName))
+        val configuredPackages = packageNames!!.split(",").map { it.trim() }.toSet()
+        assertEquals(
+            setOf("com.facebook.katana", context.packageName),
+            configuredPackages,
+        )
 
         val eventTypes = parser.getAttributeIntValue(ANDROID_NS, "accessibilityEventTypes", 0)
         assertTrue(eventTypes and AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED != 0)
         assertTrue(eventTypes and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED != 0)
         assertTrue(eventTypes and AccessibilityEvent.TYPE_VIEW_SCROLLED != 0)
         assertTrue(eventTypes and AccessibilityEvent.TYPE_WINDOWS_CHANGED != 0)
+        assertTrue(eventTypes and AccessibilityEvent.TYPE_VIEW_CLICKED != 0)
+        // Every event type requested from Android must also be routed by the
+        // service policy, otherwise the configuration would be dead weight.
+        assertTrue(
+            AccessibilityEventPolicy.isDetectionEventType(
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            )
+        )
+        assertTrue(
+            AccessibilityEventPolicy.isDetectionEventType(
+                AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            )
+        )
+        assertTrue(
+            AccessibilityEventPolicy.isDetectionEventType(AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        )
+        assertTrue(
+            AccessibilityEventPolicy.isDetectionEventType(AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+        )
+        assertTrue(
+            AccessibilityEventPolicy.isDetectionEventType(AccessibilityEvent.TYPE_VIEW_CLICKED)
+        )
 
         val flags = parser.getAttributeIntValue(ANDROID_NS, "accessibilityFlags", 0)
         assertTrue(flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)

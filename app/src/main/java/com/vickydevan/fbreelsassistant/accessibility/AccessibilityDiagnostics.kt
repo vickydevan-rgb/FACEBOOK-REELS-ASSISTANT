@@ -1,5 +1,6 @@
 package com.vickydevan.fbreelsassistant.accessibility
 
+import android.view.accessibility.AccessibilityEvent
 import com.vickydevan.fbreelsassistant.automation.AutomationLog
 
 /** State of the window that is currently active, as seen by the service. */
@@ -14,8 +15,9 @@ enum class ForegroundTarget { FACEBOOK, ASSISTANT, OTHER, NO_ACTIVE_WINDOW }
 /**
  * Diagnostics for accessibility events.
  *
- * Every accepted event writes the event type, the event package, the active
- * window package and whether the active window root could be read. Identical
+ * Every accepted event writes one summary line containing the event type, the
+ * event package, the active window package and whether the active window root
+ * could be read. A foreground change is written as one extra line. Identical
  * events are throttled so Facebook's frequent content-changed events cannot
  * flood the activity log.
  *
@@ -42,7 +44,7 @@ class AccessibilityDiagnostics(
         connected = true
         resetEventThrottle()
         lastForegroundKey = null
-        log("Layanan aksesibilitas terhubung")
+        log("Accessibility Service Connected")
     }
 
     fun onServiceDisconnected() {
@@ -85,18 +87,31 @@ class AccessibilityDiagnostics(
             ActiveWindowInfo(packageName = null, available = false)
         }
 
-        log("Accessibility event diterima")
-        log("Event type: $eventTypeName")
-        log("Event package: ${eventPackage ?: PACKAGE_UNKNOWN}")
-        log("Active package: ${window.packageName ?: PACKAGE_UNAVAILABLE}")
-        log(if (window.available) "Active window: tersedia" else "Active window: tidak tersedia")
+        val windowPackage = window.packageName ?: PACKAGE_UNAVAILABLE
+        val windowState = if (window.available) "" else " (tidak tersedia)"
+        log(
+            "Event $eventTypeName: ${eventPackage ?: PACKAGE_UNKNOWN} " +
+                "| window: $windowPackage$windowState"
+        )
+
+        // Facebook-specific, user-facing summaries of the most important events.
+        // These share the event throttle so repeated content-changed / scroll
+        // events cannot flood the activity log.
+        if (eventPackage == facebookPackage) {
+            when (eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED -> log("Facebook Window Changed")
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> log("Facebook Scroll Event Received")
+                else -> Unit
+            }
+        }
 
         val foreground = classifyForeground(window)
         val foregroundKey = "${foreground.name}|${window.packageName.orEmpty()}"
         if (foregroundKey == lastForegroundKey) return
         lastForegroundKey = foregroundKey
         when (foreground) {
-            ForegroundTarget.FACEBOOK -> log("Facebook foreground terdeteksi")
+            ForegroundTarget.FACEBOOK -> log("Facebook Package Detected")
             ForegroundTarget.ASSISTANT -> log("Aplikasi Assistant foreground")
             ForegroundTarget.OTHER -> log("Aplikasi lain foreground: ${window.packageName}")
             ForegroundTarget.NO_ACTIVE_WINDOW -> Unit
