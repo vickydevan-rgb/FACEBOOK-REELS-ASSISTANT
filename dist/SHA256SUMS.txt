@@ -1,2 +1,2 @@
-27a5b2a72fbfb8a79b91b1d0c2d01a15e08443c445d7b2515064ad46dff4a672  dist/facebook-reels-assistant-debug.apk
-7dac1d2a4d52dded447d3ebd22c24b4531c0aeba7d6fe5134d76971886d0d12a  dist/facebook-reels-assistant-release-unsigned.apk
+1248335e575f6635be0de144a7bec83d74b200b2c3d9314b333ae2e43fb8686a  dist/facebook-reels-assistant-debug.apk
+43600525ce42cfa455e871d52a5f07fec3194bed1db71fce6a6dabcd8df4d69b  dist/facebook-reels-assistant-release-unsigned.apk

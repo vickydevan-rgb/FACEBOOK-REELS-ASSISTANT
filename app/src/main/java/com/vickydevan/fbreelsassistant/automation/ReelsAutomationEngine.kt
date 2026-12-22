@@ -215,27 +215,121 @@ class ReelsAutomationEngine(
             return false
         }
 
+        val hasImage = !settings.selectedImageUri.isNullOrBlank()
+        val composerAfterImage = if (hasImage) attachSelectedImage(generation, composer) else composer
+        val imageAttached = !hasImage || composerAfterImage != null
+        val readyComposer = composerAfterImage ?: composer
+
         when (settings.commentMode) {
             CommentMode.MANUAL -> {
-                notice("Komentar diisi (mode manual) - silakan kirim sendiri")
+                notice(
+                    if (hasImage && !imageAttached) {
+                        "Komentar diisi (mode manual) - gambar tidak dapat dilampirkan otomatis"
+                    } else {
+                        "Komentar diisi (mode manual) - silakan kirim sendiri"
+                    }
+                )
                 return true
             }
             CommentMode.CONFIRM -> {
-                val approved = CommentConfirmationGate.awaitDecision(service, template.text)
+                if (!imageAttached) {
+                    notice("Gambar gagal dilampirkan - komentar tidak dikirim")
+                    closeCommentSheet()
+                    return false
+                }
+                val confirmationText = if (hasImage) "[Gambar] ${template.text}" else template.text
+                val approved = CommentConfirmationGate.awaitDecision(service, confirmationText)
                 if (!approved || !AutomationController.isGenerationCurrent(generation)) {
                     notice("Komentar tidak dikirim")
                     closeCommentSheet()
                     return false
                 }
-                sendComment(generation, composer)
+                sendComment(generation, readyComposer)
                 closeCommentSheet()
             }
             CommentMode.AUTO -> {
-                sendComment(generation, composer)
+                if (!imageAttached) {
+                    notice("Gambar gagal dilampirkan - komentar tidak dikirim")
+                    closeCommentSheet()
+                    return false
+                }
+                sendComment(generation, readyComposer)
                 closeCommentSheet()
             }
         }
         return false
+    }
+
+    /**
+     * Best effort attachment of the selected image.
+     *
+     * Facebook's in-app picker exposes no content URI per tile, so the
+     * assistant can only pick the first (newest) tile, which matches the
+     * "Gambar Pertama" option. Every step is verified; when a step cannot be
+     * performed the picker is closed and null is returned so the caller does
+     * not send a comment the user expected to contain an image.
+     *
+     * @return the composer node after the picker closed, or null on failure.
+     */
+    private suspend fun attachSelectedImage(
+        generation: Long,
+        composer: AccessibilityNodeInfo,
+    ): AccessibilityNodeInfo? {
+        if (!AutomationController.isGenerationCurrent(generation)) return null
+        val root = service.rootInActiveWindow ?: return null
+        val attachButton = ReelsDetector.findAttachImageButton(root, composer)
+        if (attachButton == null) {
+            notice("Tombol lampiran gambar tidak ditemukan")
+            return null
+        }
+        if (!attachButton.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            notice("Gagal membuka pemilih gambar")
+            return null
+        }
+
+        val tile = waitForNode(generation, PICKER_TIMEOUT_MS) { ReelsDetector.findFirstMediaTile(it) }
+        if (tile == null) {
+            notice("Pemilih gambar tidak terdeteksi")
+            closePicker()
+            return null
+        }
+        if (!tile.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            notice("Gagal memilih gambar")
+            closePicker()
+            return null
+        }
+
+        val confirm = waitForNode(generation, PICKER_CONFIRM_TIMEOUT_MS) {
+            ReelsDetector.findPickerConfirmButton(it)
+        }
+        if (confirm != null && !confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            notice("Gagal mengonfirmasi gambar")
+            closePicker()
+            return null
+        }
+
+        val composerBack = waitForNode(generation, COMPOSER_TIMEOUT_MS) { root ->
+            ReelsDetector.findComposer(root)
+        }
+        if (composerBack == null) {
+            notice("Kolom komentar tidak kembali setelah memilih gambar")
+            closePicker()
+            return null
+        }
+        if (ReelsDetector.hasAttachedImagePreview(service.rootInActiveWindow, composerBack)) {
+            AutomationLog.info("Gambar dilampirkan pada komentar")
+        } else {
+            // Some Facebook builds render the thumbnail without an accessible
+            // label; the picker flow succeeded, so only record the uncertainty.
+            AutomationLog.warn("Gambar dipilih, pratinjau lampiran tidak terdeteksi")
+        }
+        return composerBack
+    }
+
+    private suspend fun closePicker() {
+        delay(300)
+        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        delay(300)
     }
 
     private suspend fun sendComment(generation: Long, composer: AccessibilityNodeInfo) {
@@ -360,5 +454,7 @@ class ReelsAutomationEngine(
         const val NODE_POLL_MS = 300L
         const val COMPOSER_TIMEOUT_MS = 6_000L
         const val SEND_TIMEOUT_MS = 4_000L
+        const val PICKER_TIMEOUT_MS = 6_000L
+        const val PICKER_CONFIRM_TIMEOUT_MS = 3_000L
     }
 }

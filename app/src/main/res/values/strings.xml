@@ -62,7 +62,7 @@
     <string name="image_first">Gambar Pertama</string>
     <string name="image_remove">Hapus</string>
     <string name="image_empty">Belum ada gambar dipilih</string>
-    <string name="image_note">Gambar disimpan untuk pratinjau. Mengirim gambar sebagai komentar bergantung pada tampilan Facebook dan belum diimplementasikan karena belum dapat diverifikasi.</string>
+    <string name="image_note">Saat berkomentar, aplikasi mencoba melampirkan gambar secara otomatis. Pemilih gambar Facebook tidak menyediakan alamat gambar per kotak, jadi yang dipilih adalah gambar pertama (terbaru) di galeri Facebook - gunakan \"Gambar Pertama\" agar sesuai. Fitur ini belum dapat diverifikasi tanpa perangkat.</string>
     <string name="image_selected">Gambar berhasil dipilih.</string>
     <string name="first_image_selected">Gambar pertama galeri dipilih.</string>
     <string name="no_gallery_image">Tidak ada gambar yang ditemukan di galeri.</string>

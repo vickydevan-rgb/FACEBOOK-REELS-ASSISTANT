@@ -20,6 +20,8 @@ object ReelsDetector {
 
     private const val MAX_NODES = 600
     private const val MAX_CONTEXT_NODES = 400
+    private const val MIN_GRID_TILES = 3
+    private const val MIN_TILE_PX = 32
 
     // ---------------------------------------------------------------- context
 
@@ -148,6 +150,113 @@ object ReelsDetector {
         return best
     }
 
+    // ------------------------------------------------------------ image attach
+
+    /**
+     * Photo / attachment button of the comment composer. The composer's own
+     * container rows are searched first, then candidates in the same vertical
+     * band (the Reels screen has unrelated image buttons elsewhere).
+     */
+    fun findAttachImageButton(
+        root: AccessibilityNodeInfo?,
+        composer: AccessibilityNodeInfo,
+    ): AccessibilityNodeInfo? {
+        root ?: return null
+        if (!isFacebookWindow(root)) return null
+
+        var ancestor = composer.parent
+        var depth = 0
+        while (ancestor != null && depth < 2) {
+            findClickable(ancestor) { matchesAttachLabel(descriptionOf(it)) }?.let { return it }
+            ancestor = ancestor.parent
+            depth++
+        }
+
+        val composerRect = Rect().also { composer.getBoundsInScreen(it) }
+        var best: AccessibilityNodeInfo? = null
+        var bestDistance = Int.MAX_VALUE
+
+        walk(root, limit = MAX_NODES) { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@walk
+            if (!matchesAttachLabel(descriptionOf(node))) return@walk
+            val clickable = clickableSelfOrAncestor(node) ?: return@walk
+            val rect = Rect().also { clickable.getBoundsInScreen(it) }
+            val sameRow = rect.top <= composerRect.bottom && rect.bottom >= composerRect.top
+            if (!sameRow) return@walk
+            val distance = abs(rect.centerY() - composerRect.centerY())
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = clickable
+            }
+        }
+        return best
+    }
+
+    /**
+     * First (top-left) tile of the in-app media picker.
+     *
+     * Facebook's picker exposes no content URI per tile, so the tile cannot be
+     * matched against the URI selected in the assistant. To stay fail-safe the
+     * function only returns a tile when at least [MIN_GRID_TILES] similarly
+     * sized image tiles are visible (i.e. this really looks like a grid) and
+     * never returns toolbar / confirm buttons.
+     */
+    fun findFirstMediaTile(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        root ?: return null
+        if (!isFacebookWindow(root)) return null
+
+        val tiles = mutableListOf<Pair<AccessibilityNodeInfo, Rect>>()
+        walk(root, limit = MAX_NODES) { node ->
+            if (!node.isVisibleToUser || !node.isEnabled) return@walk
+            val description = descriptionOf(node)
+            if (matchesPickerConfirmLabel(description) || matchesBackLabel(description)) return@walk
+            val className = node.className?.toString().orEmpty()
+            if (!className.contains("ImageView") && !matchesMediaTileLabel(description)) return@walk
+            val target = clickableSelfOrAncestor(node) ?: return@walk
+            val rect = Rect().also { target.getBoundsInScreen(it) }
+            if (rect.width() < MIN_TILE_PX || rect.height() < MIN_TILE_PX) return@walk
+            tiles += target to rect
+        }
+        if (tiles.isEmpty()) return null
+
+        val grid = tiles
+            .distinctBy { "${it.second.left},${it.second.top},${it.second.width()},${it.second.height()}" }
+            .groupBy { (it.second.width() / 8) to (it.second.height() / 8) }
+            .values
+            .filter { it.size >= MIN_GRID_TILES }
+            .maxByOrNull { it.size } ?: return null
+        return grid.minWithOrNull(compareBy({ it.second.top }, { it.second.left }))?.first
+    }
+
+    /** Confirm ("Done"/"Next"/"Add") button of the in-app media picker. */
+    fun findPickerConfirmButton(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        root ?: return null
+        if (!isFacebookWindow(root)) return null
+        return findClickable(root) { matchesPickerConfirmLabel(descriptionOf(it)) }
+    }
+
+    /** True when the composer area shows a removable image attachment control. */
+    fun hasAttachedImagePreview(
+        root: AccessibilityNodeInfo?,
+        composer: AccessibilityNodeInfo,
+    ): Boolean {
+        root ?: return false
+        if (!isFacebookWindow(root)) return false
+        var ancestor = composer.parent
+        var depth = 0
+        var found = false
+        while (ancestor != null && depth < 3 && !found) {
+            walk(ancestor, limit = 150) { node ->
+                if (!found && node.isVisibleToUser && matchesAttachedPreviewLabel(descriptionOf(node))) {
+                    found = true
+                }
+            }
+            ancestor = ancestor.parent
+            depth++
+        }
+        return found
+    }
+
     /** Largest / most Reel-like scrollable container on screen. */
     fun findScrollable(root: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         root ?: return null
@@ -210,6 +319,57 @@ object ReelsDetector {
             description.startsWith("send") || description.startsWith("kirim") ||
             description.startsWith("post comment")
     }
+
+    /** Public for unit tests: composer attachment button labels. */
+    fun matchesAttachLabel(description: String): Boolean {
+        if (description.isEmpty()) return false
+        // Avatars are clickable too; never treat them as the photo button.
+        if (description.startsWith("foto profil") || description.startsWith("profile photo")) {
+            return false
+        }
+        return description == "photo" || description == "foto" || description == "image" ||
+            description == "gambar" || description == "media" || description == "attach" ||
+            description == "lampiran" || description == "gallery" || description == "galeri" ||
+            description.startsWith("photo ") || description.startsWith("photo,") ||
+            description.startsWith("add photo") || description.startsWith("tambah foto") ||
+            description.startsWith("add image") || description.startsWith("tambah gambar") ||
+            description.startsWith("attach ") || description.startsWith("lampirkan") ||
+            description.startsWith("image,") || description.startsWith("gambar ") ||
+            description.startsWith("foto ") || description.startsWith("media ")
+    }
+
+    /** Public for unit tests: media picker confirm button labels. */
+    fun matchesPickerConfirmLabel(description: String): Boolean {
+        if (description.isEmpty()) return false
+        return description == "done" || description == "next" || description == "add" ||
+            description == "ok" || description == "selesai" || description == "berikutnya" ||
+            description == "tambah" || description == "kirim" || description == "send" ||
+            description == "post" || description == "unggah" || description == "upload" ||
+            description.startsWith("done") || description.startsWith("selesai") ||
+            description.startsWith("next") || description.startsWith("berikutnya")
+    }
+
+    /** Public for unit tests: media picker tile labels. */
+    fun matchesMediaTileLabel(description: String): Boolean {
+        if (description.isEmpty()) return false
+        return description == "photo" || description == "image" || description == "foto" ||
+            description == "gambar" || description.startsWith("photo ") ||
+            description.startsWith("image ") || description.startsWith("foto ") ||
+            description.startsWith("gambar ") || description.contains("thumbnail")
+    }
+
+    /** Public for unit tests: controls that prove an image is attached. */
+    fun matchesAttachedPreviewLabel(description: String): Boolean {
+        if (description.isEmpty()) return false
+        return description.contains("remove photo") || description.contains("remove image") ||
+            description.contains("hapus foto") || description.contains("hapus gambar") ||
+            description.contains("photo attached") || description.contains("image attached") ||
+            description.contains("gambar terlampir") || description.contains("foto terlampir")
+    }
+
+    private fun matchesBackLabel(description: String): Boolean =
+        description == "back" || description == "kembali" || description == "close" ||
+            description == "tutup" || description.startsWith("navigate up")
 
     private fun findClickable(
         root: AccessibilityNodeInfo?,

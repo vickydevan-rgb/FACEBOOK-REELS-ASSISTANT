@@ -24,6 +24,7 @@ Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali penggun
 | Mode komentar Otomatis / Konfirmasi / Manual | Diimplementasikan |
 | Anti komentar duplikat per Reel | Diimplementasikan (fingerprint + riwayat persisten) + unit test |
 | Image picker + preview + "Gambar Pertama" | Diimplementasikan + UI test |
+| Lampiran gambar pada komentar (best effort) | Diimplementasikan, belum dapat diuji di Facebook asli |
 | Kontrol START / PAUSE / STOP | Diimplementasikan + unit test + UI test |
 | Counter Reel / Like / Komentar | Diimplementasikan + UI test |
 | Accessibility Service khusus Facebook Reels | Dikonfigurasi untuk `com.facebook.katana`; aktivasi di perangkat belum diuji |
@@ -32,10 +33,13 @@ Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali penggun
 
 ## Batasan yang diketahui
 
-1. **Mengirim gambar sebagai komentar belum diimplementasikan.**
-   Picker, penyimpanan URI, "Gambar Pertama", dan preview sudah berfungsi, tetapi alur
-   lampiran gambar pada composer komentar Facebook tidak dapat diverifikasi di
-   lingkungan ini. Aplikasi tidak mengklaim fitur ini berhasil.
+1. **Lampiran gambar bersifat best effort dan belum terverifikasi.**
+   Setelah teks komentar diisi, aplikasi mencoba membuka pemilih gambar Facebook,
+   memilih kotak pertama (gambar terbaru) dan menekan tombol konfirmasi. Pemilih
+   Facebook tidak menyediakan alamat gambar per kotak, jadi gambar yang dipilih
+   pengguna tidak dapat dicocokkan - gunakan "Gambar Pertama" agar sesuai. Bila
+   salah satu langkah gagal, komentar **tidak dikirim** (mode Otomatis/Konfirmasi)
+   dan alasannya ditulis ke Log Aktivitas.
 2. **Heuristik tampilan Facebook dapat berubah.**
    Facebook memakai view id yang diobfuscate. Detektor dibuat *fail-safe*: bila sinyal
    Reels, tombol, atau status Like tidak jelas, aplikasi tidak melakukan tindakan dan
@@ -216,13 +220,15 @@ gradle :app:assembleRelease     → BUILD SUCCESSFUL
 gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
 ```
 
-**41 test lulus** (0 gagal):
+**46 test lulus** (0 gagal):
 
 - `AutomationControllerTest` (6) – transisi START/PAUSE/STOP, generation, counter.
 - `ReelSignatureTest` (10) – fingerprint, Jaccard, riwayat, codec.
 - `LikeStateResolverTest` (7) – liked/unliked/unknown, label Indonesia/Inggris.
 - `TemplateCodecTest` (5) – JSON template, data rusak, duplikat.
 - `AppSettingsTest` (5) – validasi interval, default aman, parsing mode.
+- `ReelsDetectorLabelsTest` (5) – label tombol lampiran, konfirmasi picker, kotak
+  gambar, pratinjau lampiran, dan penolakan label yang tidak relevan (avatar).
 - `MainActivityTest` (5, Robolectric) – panel kontrol, dialog aksesibilitas, switch,
   statistik, dropdown template.
 - `TemplateManagerActivityTest` (3, Robolectric) – daftar template, empty state,
@@ -253,9 +259,12 @@ Belum dapat diuji tanpa perangkat fisik/emulator dengan aplikasi Facebook asli:
 9. Komentar duplikat: kembali ke Reel yang sama → tidak ada komentar kedua.
 10. Mode Manual → kolom terisi tetapi tidak terkirim otomatis.
 11. Picker gambar: pilih dari galeri, "Gambar Pertama", preview, hapus.
-12. Tidak ada aksi saat aplikasi lain aktif atau Facebook bukan di layar Reels.
-13. Perilaku saat izin notifikasi ditolak → mode konfirmasi aman dilewati.
-14. Rotasi layar, layar mati/nyala, dan service dimatikan saat berjalan.
+12. Komentar dengan gambar (mode Konfirmasi/Otomatis) → gambar terlampir dan
+    terkirim; bila pemilih gambar Facebook tidak dikenali → komentar dibatalkan,
+    bukan terkirim tanpa gambar.
+13. Tidak ada aksi saat aplikasi lain aktif atau Facebook bukan di layar Reels.
+14. Perilaku saat izin notifikasi ditolak → mode konfirmasi aman dilewati.
+15. Rotasi layar, layar mati/nyala, dan service dimatikan saat berjalan.
 
 ## Catatan pengembangan
 
