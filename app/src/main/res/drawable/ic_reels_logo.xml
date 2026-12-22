@@ -1,13 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="48"
-    android:viewportHeight="48">
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="52dp"
+    android:height="52dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Brand circle -->
+    <path android:pathData="M54,6a48,48 0 1,0 0,96a48,48 0 1,0 0,-96z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="18"
+                android:startY="12"
+                android:endX="90"
+                android:endY="96"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF2563EB" />
+                <item android:offset="1" android:color="#FF12307F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Reels frame -->
     <path
-        android:fillColor="#1D4ED8"
-        android:pathData="M24,4a20,20 0 1,0 0,40a20,20 0 1,0 0,-40z" />
+        android:fillColor="#00000000"
+        android:pathData="M43,28h22a8,8 0 0,1 8,8v22a8,8 0 0,1 -8,8H43a8,8 0 0,1 -8,-8V36a8,8 0 0,1 8,-8z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round" />
+    <!-- Play symbol -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M20,15L35,24L20,33Z" />
+        android:pathData="M48,37L65,47L48,57Z" />
+    <!-- Auto scroll up chevron -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M45,82L54,74L63,82"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

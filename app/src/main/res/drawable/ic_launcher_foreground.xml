@@ -4,12 +4,23 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Reels frame -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M36,30h36a6,6 0 0,1 6,6v36a6,6 0 0,1 -6,6H36a6,6 0 0,1 -6,-6V36a6,6 0 0,1 6,-6z"
+        android:pathData="M42,26h24a9,9 0 0,1 9,9v24a9,9 0 0,1 -9,9H42a9,9 0 0,1 -9,-9V35a9,9 0 0,1 9,-9z"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="5" />
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round" />
+    <!-- Play symbol -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M48,41L68,54L48,67Z" />
+        android:pathData="M47,36L66,47L47,58Z" />
+    <!-- Auto scroll up chevron -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,81L54,72L64,81"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>
