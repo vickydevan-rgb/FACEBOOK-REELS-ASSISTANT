@@ -1,1 +1,1 @@
-1248335e575f6635be0de144a7bec83d74b200b2c3d9314b333ae2e43fb8686a  dist/facebook-reels-assistant-debug.apk
+1248335e575f6635be0de144a7bec83d74b200b2c3d9314b333ae2e43fb8686a  dist/facebook-reels-assistant.apk

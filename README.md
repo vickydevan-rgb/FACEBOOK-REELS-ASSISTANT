@@ -97,7 +97,7 @@ Hasil build:
 
 - `app/build/outputs/apk/debug/app-debug.apk`
 - `app/build/outputs/apk/release/app-release-unsigned.apk`
-- `dist/` hanya berisi satu APK siap pasang: `facebook-reels-assistant-debug.apk`
+- `dist/` hanya berisi satu APK siap pasang: `facebook-reels-assistant.apk`
   (signed debug key), beserta `SHA256SUMS.txt`.
 
 ### Signing release
@@ -118,7 +118,7 @@ di-install untuk pengujian.
 
 1. Install APK debug:
    ```bash
-   adb install -r dist/facebook-reels-assistant-debug.apk
+   adb install -r dist/facebook-reels-assistant.apk
    ```
    atau buka file APK dari perangkat.
 2. Buka aplikasi.
