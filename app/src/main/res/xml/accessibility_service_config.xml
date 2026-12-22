@@ -1,11 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Facebook remains the only automation target. The assistant package is
+    included so the activity log can distinguish "Facebook foreground" from
+    "assistant foreground"; the automation engine still verifies the root
+    package before every action.
+-->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled|typeWindowsChanged|typeViewClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
     android:notificationTimeout="100"
-    android:packageNames="com.facebook.katana"
+    android:packageNames="com.facebook.katana,com.vickydevan.fbreelsassistant"
     android:settingsActivity="com.vickydevan.fbreelsassistant.MainActivity" />

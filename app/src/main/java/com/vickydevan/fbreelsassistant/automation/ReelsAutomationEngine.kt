@@ -16,12 +16,15 @@ import com.vickydevan.fbreelsassistant.data.SettingsRepository
 import com.vickydevan.fbreelsassistant.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
@@ -41,9 +44,25 @@ class ReelsAutomationEngine(
 ) {
 
     private val history = ReelHistory().apply { load(historyStore.load()) }
+    private val eventSignal = ReelsEventSignal()
     private var loopJob: Job? = null
     private var collectorJob: Job? = null
     private var lastNotice: String? = null
+    private var lastDetectionNotice: String? = null
+    private var lastFailureNotice: String? = null
+    private var reelsNoticeLogged = false
+    private var lastLoggedReel: Set<String> = emptySet()
+    private var lastCycleAtMs = 0L
+    /** True once "Reels Detection Started" has been logged for the current Facebook-window session. */
+    private var detectionStartedLogged = false
+
+    /**
+     * Called by the accessibility service for Facebook window/content/scroll
+     * events. It only publishes a coalesced wake-up; no tree is read here.
+     */
+    fun onFacebookAccessibilityEvent() {
+        eventSignal.publish()
+    }
 
     fun attach() {
         if (collectorJob?.isActive == true) return
@@ -63,6 +82,7 @@ class ReelsAutomationEngine(
         collectorJob = null
         loopJob?.cancel()
         loopJob = null
+        eventSignal.clear()
         CommentConfirmationGate.cancelPending()
         NotificationHelper.cancelCommentConfirmation(service)
     }
@@ -71,6 +91,10 @@ class ReelsAutomationEngine(
         loopJob?.cancel()
         loopJob = null
         lastNotice = null
+        lastDetectionNotice = null
+        reelsNoticeLogged = false
+        lastLoggedReel = emptySet()
+        eventSignal.clear()
         CommentConfirmationGate.cancelPending()
         NotificationHelper.cancelCommentConfirmation(service)
     }
@@ -100,7 +124,8 @@ class ReelsAutomationEngine(
                             "Kesalahan siklus: ${throwable.message ?: throwable.javaClass.simpleName}"
                         )
                     }
-                    delayWhileRunning(TICK_MS, generation)
+                    lastCycleAtMs = SystemClock.uptimeMillis()
+                    awaitNextCycle(generation)
                 }
             } finally {
                 AutomationLog.info("Loop otomatisasi selesai")
@@ -110,19 +135,46 @@ class ReelsAutomationEngine(
 
     private suspend fun runCycle(generation: Long) {
         val settings = settingsRepository.settings.value
-        val root = service.rootInActiveWindow
-        if (root == null || !ReelsDetector.isFacebookReels(root)) {
-            notice("Menunggu layar Facebook Reels...")
+
+        // All AccessibilityNodeInfo tree reads run on a background worker so the
+        // accessibility callback thread (and the UI) never block while Facebook's
+        // tree is traversed. Actions (click/scroll/gesture) run on the caller's
+        // thread after this block returns.
+        val ctx = withContext(Dispatchers.Default) {
+            val root = service.rootInActiveWindow
+            if (root == null) return@withContext null
+            DetectionContext(
+                detection = ReelsDetector.diagnose(root),
+                tokens = ReelsDetector.reelTokens(root),
+                composerVisible = ReelsDetector.isCommentComposerVisible(root),
+            )
+        }
+
+        val detection = ctx ?: run {
+            detectionStartedLogged = false
+            noticeDetection("Menunggu window Facebook...")
             return
         }
-        lastNotice = null
+        if (!detectionStartedLogged) {
+            detectionStartedLogged = true
+            AutomationLog.info("Reels Detection Started")
+        }
 
-        if (ReelsDetector.isCommentComposerVisible(root)) {
-            notice("Kolom komentar terbuka - menunggu tindakan pengguna")
+        if (!detection.detection.isReels) {
+            reelsNoticeLogged = false
+            lastNotice = null
+            noticeFailure("Reels Detection Failed: ${detection.detection.reason.label}")
             return
         }
 
-        val tokens = ReelsDetector.reelTokens(root)
+        noticeReelsDetected(detection.detection, detection.tokens)
+
+        if (detection.composerVisible) {
+            noticeDetection("Reels terdeteksi - kolom komentar terbuka")
+            return
+        }
+
+        val tokens = detection.tokens
         if (tokens.isEmpty()) {
             notice("Reel tidak dapat diidentifikasi - Like/Komentar dilewati")
         } else if (!history.isKnown(tokens)) {
@@ -418,6 +470,38 @@ class ReelsAutomationEngine(
         }
     }
 
+    /**
+     * Waits for the next polling tick or a coalesced Facebook accessibility
+     * event, whichever comes first. Events short-circuit the tick wait but
+     * never bypass PAUSE/STOP, and a minimum gap keeps Facebook's frequent
+     * content-changed events from re-running detection back to back.
+     */
+    private suspend fun awaitNextCycle(generation: Long) {
+        var remaining = TICK_MS
+        while (remaining > 0) {
+            when (AutomationController.status.value) {
+                AutomationStatus.IDLE -> throw CancellationException("Automation stopped")
+                AutomationStatus.PAUSED -> {
+                    delay(PAUSE_POLL_MS)
+                    continue
+                }
+                AutomationStatus.RUNNING -> Unit
+            }
+            if (!AutomationController.isGenerationCurrent(generation)) {
+                throw CancellationException("Automation stopped")
+            }
+            val step = minOf(remaining, STEP_MS)
+            val eventReceived = eventSignal.await(step)
+            remaining -= step
+            if (eventReceived) {
+                val sinceCycle = SystemClock.uptimeMillis() - lastCycleAtMs
+                val gap = (MIN_EVENT_GAP_MS - sinceCycle).coerceAtLeast(0L)
+                if (gap > 0) delayWhileRunning(gap, generation)
+                return
+            }
+        }
+    }
+
     private suspend fun scrollForward(generation: Long): ScrollOutcome {
         val root = service.rootInActiveWindow ?: return ScrollOutcome.FAILED
         if (!isFacebookReelsWindow(root)) return ScrollOutcome.FAILED
@@ -474,6 +558,33 @@ class ReelsAutomationEngine(
         AutomationLog.info(message)
     }
 
+    /** Logs a detection reason only when it changes, so it cannot flood the panel. */
+    private fun noticeDetection(message: String) {
+        if (lastDetectionNotice == message) return
+        lastDetectionNotice = message
+        AutomationLog.info(message)
+    }
+
+    /** Logs a detection failure (reason) only when it changes, so it cannot flood the panel. */
+    private fun noticeFailure(message: String) {
+        if (lastFailureNotice == message) return
+        lastFailureNotice = message
+        AutomationLog.warn(message)
+    }
+
+    /** Logs the first confirmed Reel and every Reel whose fingerprint changes. */
+    private fun noticeReelsDetected(detection: ReelsDetection, tokens: Set<String>) {
+        lastDetectionNotice = null
+        val sameReel = reelsNoticeLogged && tokens.isNotEmpty() &&
+            ReelSignature.isSameReel(lastLoggedReel, tokens)
+        if (reelsNoticeLogged && (tokens.isEmpty() || sameReel)) return
+        AutomationLog.success("Facebook Reels Detected")
+        reelsNoticeLogged = true
+        lastLoggedReel = tokens
+        // A new Reel may legitimately produce the same action notice again.
+        lastNotice = null
+    }
+
     private fun isFacebookReelsWindow(node: AccessibilityNodeInfo): Boolean =
         node.packageName?.toString() == ReelsDetector.FACEBOOK_PACKAGE
 
@@ -481,6 +592,7 @@ class ReelsAutomationEngine(
         const val TICK_MS = 1_000L
         const val PAUSE_POLL_MS = 250L
         const val STEP_MS = 100L
+        const val MIN_EVENT_GAP_MS = 500L
         const val NODE_POLL_MS = 300L
         const val COMPOSER_TIMEOUT_MS = 6_000L
         const val SEND_TIMEOUT_MS = 4_000L
@@ -492,6 +604,38 @@ class ReelsAutomationEngine(
 }
 
 internal enum class ScrollOutcome { SUCCESS, FAILED, COMMENTS_OPEN, CANCELLED }
+
+/** Snapshot of the heavy tree reads performed once per detection cycle. */
+private data class DetectionContext(
+    val detection: ReelsDetection,
+    val tokens: Set<String>,
+    val composerVisible: Boolean,
+)
+
+/**
+ * Conflated wake-up signal between the accessibility callback and the single
+ * automation loop. Any number of events that arrive while the loop is busy
+ * collapse into exactly one wake-up, so an event burst can never start two
+ * cycles (and therefore two Like/Comment actions) for the same Reel.
+ */
+internal class ReelsEventSignal {
+
+    private val channel = Channel<Unit>(Channel.CONFLATED)
+
+    fun publish() {
+        channel.trySend(Unit)
+    }
+
+    fun clear() {
+        while (channel.tryReceive().isSuccess) {
+            // Drain pending wake-ups.
+        }
+    }
+
+    /** @return true when an event arrived before [timeoutMs] elapsed. */
+    suspend fun await(timeoutMs: Long): Boolean =
+        withTimeoutOrNull(timeoutMs) { channel.receive() } != null
+}
 
 /**
  * Performs one verified Reel scroll: primary node scroll, then at most one

@@ -1,1 +1,1 @@
-e866db93e87c4373312493ed3db42d23c2511eb0c5ed76eb77f95fd0a9d74181  dist/facebook-reels-assistant.apk
+4823154fce2c9b1f4992a45223031e453f387abb5170f4b08124bf319b895811  dist/facebook-reels-assistant.apk
