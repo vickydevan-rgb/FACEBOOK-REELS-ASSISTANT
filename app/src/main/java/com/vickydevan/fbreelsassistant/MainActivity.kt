@@ -193,17 +193,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun startAutomation() {
         if (!serviceEnabled) {
+            AutomationLog.warn("Layanan aksesibilitas belum terdeteksi aktif")
             showAccessibilityRequiredDialog()
             return
         }
         val settings = settingsRepository.settings.value
         if (!settings.hasAnyAutomationEnabled()) {
+            AutomationLog.warn("Tidak ada fitur otomatis yang aktif")
             toast(R.string.enable_one_feature)
             return
         }
         if (settings.commentsEnabled && settings.commentMode == CommentMode.CONFIRM) {
             ensureNotificationPermission()
         }
+        AutomationLog.info("MULAI ditekan")
         AutomationController.start()
     }
 
