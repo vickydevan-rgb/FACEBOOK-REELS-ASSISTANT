@@ -97,7 +97,8 @@ Hasil build:
 
 - `app/build/outputs/apk/debug/app-debug.apk`
 - `app/build/outputs/apk/release/app-release-unsigned.apk`
-- Salinan artefak yang sudah diverifikasi ada di [`dist/`](dist/) beserta `SHA256SUMS.txt`.
+- `dist/` hanya berisi satu APK siap pasang: `facebook-reels-assistant-debug.apk`
+  (signed debug key), beserta `SHA256SUMS.txt`.
 
 ### Signing release
 
@@ -107,7 +108,7 @@ Belum ada konfigurasi signing di repository (jangan commit keystore). Untuk mena
 keytool -genkeypair -v -keystore release.keystore -alias fbreels \
   -keyalg RSA -keysize 2048 -validity 10000
 apksigner sign --ks release.keystore \
-  --out dist/app-release-signed.apk dist/facebook-reels-assistant-release-unsigned.apk
+  --out dist/app-release-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
 Debug APK di `dist/` sudah ditandatangani dengan debug key sehingga bisa langsung
@@ -237,8 +238,8 @@ gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
 Verifikasi APK:
 
 - `aapt dump badging` – package, versionName 1.0.0, minSdk 26, targetSdk 35.
-- `zipalign -c 4` – OK untuk debug dan release.
-- `apksigner verify` – debug APK tervalidasi (debug key); release APK memang unsigned.
+- `zipalign -c 4` – OK untuk APK debug di `dist/`.
+- `apksigner verify` – APK debug di `dist/` tervalidasi (debug key).
 
 Lint tersisa hanya warning non-fungsional: versi dependensi yang lebih baru tersedia,
 ukuran layout utama > 80 view, saran compound drawable, dan monochrome launcher icon
