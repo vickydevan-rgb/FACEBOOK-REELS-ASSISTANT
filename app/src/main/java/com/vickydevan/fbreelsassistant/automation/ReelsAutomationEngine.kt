@@ -3,6 +3,7 @@ package com.vickydevan.fbreelsassistant.automation
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,6 +21,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Runs the Reel loop while [AutomationController] is RUNNING.
@@ -136,7 +140,13 @@ class ReelsAutomationEngine(
 
         if (settings.autoScrollEnabled) {
             if (!AutomationController.isGenerationCurrent(generation)) return
-            if (!scrollForward()) notice("Tidak dapat menggulir Reel")
+            when (scrollForward(generation)) {
+                ScrollOutcome.SUCCESS -> Unit
+                ScrollOutcome.COMMENTS_OPEN ->
+                    notice("Kolom komentar terbuka - menunggu tindakan pengguna")
+                ScrollOutcome.CANCELLED -> return
+                ScrollOutcome.FAILED -> notice("Tidak dapat menggulir Reel")
+            }
             delayWhileRunning(settings.scrollIntervalSeconds * 1000L, generation)
         }
     }
@@ -408,34 +418,54 @@ class ReelsAutomationEngine(
         }
     }
 
-    private fun scrollForward(): Boolean {
-        val root = service.rootInActiveWindow ?: return false
-        if (!isFacebookReelsWindow(root)) return false
-        val scrollable = ReelsDetector.findScrollable(root)
-        if (scrollable != null &&
-            scrollable.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-        ) {
-            return true
-        }
-        return swipeUp()
+    private suspend fun scrollForward(generation: Long): ScrollOutcome {
+        val root = service.rootInActiveWindow ?: return ScrollOutcome.FAILED
+        if (!isFacebookReelsWindow(root)) return ScrollOutcome.FAILED
+        if (ReelsDetector.isCommentComposerVisible(root)) return ScrollOutcome.COMMENTS_OPEN
+        val scroller = ReelScroller(
+            rootProvider = { service.rootInActiveWindow },
+            swipeDispatcher = { swipeUp() },
+        )
+        return scroller.scrollForward(generation)
     }
 
     /**
      * Fallback only. Node based scrolling is the primary method; a gesture is
-     * used when Facebook exposes no scrollable node.
+     * used when Facebook exposes no usable scrollable node or its
+     * ACTION_SCROLL_FORWARD does not move the Reel. The result is the gesture
+     * completion callback, not the dispatch return value.
      */
-    private fun swipeUp(): Boolean {
+    private suspend fun swipeUp(): Boolean {
         val metrics = service.resources.displayMetrics
         val width = metrics.widthPixels.toFloat()
         val height = metrics.heightPixels.toFloat()
+        if (width <= 0f || height <= 0f) return false
         val path = Path().apply {
-            moveTo(width / 2f, height * 0.75f)
-            lineTo(width / 2f, height * 0.30f)
+            moveTo(width / 2f, height * 0.72f)
+            lineTo(width / 2f, height * 0.28f)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, SWIPE_DURATION_MS))
             .build()
-        return service.dispatchGesture(gesture, null, null)
+        return withTimeoutOrNull(GESTURE_TIMEOUT_MS) {
+            suspendCancellableCoroutine { continuation ->
+                val callback = object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (continuation.isActive) continuation.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }
+                val accepted = try {
+                    service.dispatchGesture(gesture, callback, null)
+                } catch (throwable: Throwable) {
+                    false
+                }
+                if (!accepted && continuation.isActive) continuation.resume(false)
+            }
+        } ?: false
     }
 
     private fun notice(message: String) {
@@ -456,5 +486,151 @@ class ReelsAutomationEngine(
         const val SEND_TIMEOUT_MS = 4_000L
         const val PICKER_TIMEOUT_MS = 6_000L
         const val PICKER_CONFIRM_TIMEOUT_MS = 3_000L
+        const val SWIPE_DURATION_MS = 300L
+        const val GESTURE_TIMEOUT_MS = 2_000L
+    }
+}
+
+internal enum class ScrollOutcome { SUCCESS, FAILED, COMMENTS_OPEN, CANCELLED }
+
+/**
+ * Performs one verified Reel scroll: primary node scroll, then at most one
+ * gesture fallback. Each action is validated against the Reel fingerprint
+ * (`ReelsDetector.reelTokens`) after a settle window, and every wait honours
+ * PAUSE and the generation token used by STOP.
+ */
+internal class ReelScroller(
+    private val rootProvider: () -> AccessibilityNodeInfo?,
+    private val swipeDispatcher: suspend () -> Boolean,
+    private val settleTimeoutMs: Long = 1_500L,
+    private val pollIntervalMs: Long = 200L,
+) {
+
+    suspend fun scrollForward(generation: Long): ScrollOutcome {
+        if (!isRunning(generation)) return ScrollOutcome.CANCELLED
+
+        val root = rootProvider() ?: return ScrollOutcome.FAILED
+        if (!ReelsDetector.isFacebookReels(root)) return ScrollOutcome.FAILED
+        if (ReelsDetector.isCommentComposerVisible(root)) return ScrollOutcome.COMMENTS_OPEN
+
+        val before = ReelsDetector.reelTokens(root)
+        if (before.isEmpty()) return ScrollOutcome.FAILED
+
+        val scrollable = ReelsDetector.findScrollable(root)
+        if (scrollable != null && isUsableScrollable(scrollable)) {
+            val outcome = tryNodeScroll(generation, scrollable, before)
+            if (outcome != null) return outcome
+        }
+
+        return gestureFallback(generation, before)
+    }
+
+    private suspend fun tryNodeScroll(
+        generation: Long,
+        node: AccessibilityNodeInfo,
+        before: Set<String>,
+    ): ScrollOutcome? {
+        if (!isRunning(generation)) return ScrollOutcome.CANCELLED
+        val currentRoot = rootProvider() ?: return ScrollOutcome.FAILED
+        if (ReelsDetector.isCommentComposerVisible(currentRoot)) return ScrollOutcome.COMMENTS_OPEN
+
+        if (!safeScrollForward(node)) return null
+
+        return when (awaitReelChange(generation, before)) {
+            ChangeOutcome.CHANGED -> ScrollOutcome.SUCCESS
+            ChangeOutcome.COMMENTS_OPEN -> ScrollOutcome.COMMENTS_OPEN
+            ChangeOutcome.STOPPED -> ScrollOutcome.CANCELLED
+            ChangeOutcome.UNCHANGED -> null
+        }
+    }
+
+    private suspend fun gestureFallback(
+        generation: Long,
+        before: Set<String>,
+    ): ScrollOutcome {
+        if (!isRunning(generation)) return ScrollOutcome.CANCELLED
+        val root = rootProvider() ?: return ScrollOutcome.FAILED
+        if (!ReelsDetector.isFacebookReels(root)) return ScrollOutcome.FAILED
+        if (ReelsDetector.isCommentComposerVisible(root)) return ScrollOutcome.COMMENTS_OPEN
+
+        val baseline = ReelsDetector.reelTokens(root).ifEmpty { before }
+        val accepted = try {
+            swipeDispatcher()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (throwable: Throwable) {
+            false
+        }
+        if (!accepted) return ScrollOutcome.FAILED
+
+        return when (awaitReelChange(generation, baseline)) {
+            ChangeOutcome.CHANGED -> ScrollOutcome.SUCCESS
+            ChangeOutcome.COMMENTS_OPEN -> ScrollOutcome.COMMENTS_OPEN
+            ChangeOutcome.STOPPED -> ScrollOutcome.CANCELLED
+            ChangeOutcome.UNCHANGED -> ScrollOutcome.FAILED
+        }
+    }
+
+    private suspend fun awaitReelChange(
+        generation: Long,
+        before: Set<String>,
+    ): ChangeOutcome {
+        var remaining = settleTimeoutMs
+        while (true) {
+            if (!AutomationController.isGenerationCurrent(generation)) {
+                return ChangeOutcome.STOPPED
+            }
+            when (AutomationController.status.value) {
+                AutomationStatus.IDLE -> return ChangeOutcome.STOPPED
+                AutomationStatus.PAUSED -> {
+                    delay(minOf(pollIntervalMs, PAUSE_POLL_MS))
+                    continue
+                }
+                AutomationStatus.RUNNING -> Unit
+            }
+
+            val root = rootProvider()
+            if (root != null && ReelsDetector.isFacebookReels(root)) {
+                if (ReelsDetector.isCommentComposerVisible(root)) {
+                    return ChangeOutcome.COMMENTS_OPEN
+                }
+                val after = ReelsDetector.reelTokens(root)
+                if (after.isNotEmpty() && !ReelSignature.isSameReel(before, after)) {
+                    return ChangeOutcome.CHANGED
+                }
+            }
+
+            if (remaining <= 0L) return ChangeOutcome.UNCHANGED
+            val step = minOf(pollIntervalMs, remaining)
+            delay(step)
+            remaining -= step
+        }
+    }
+
+    private fun isUsableScrollable(node: AccessibilityNodeInfo): Boolean = try {
+        val rect = Rect().also { node.getBoundsInScreen(it) }
+        node.packageName?.toString() == ReelsDetector.FACEBOOK_PACKAGE &&
+            node.isScrollable &&
+            node.isVisibleToUser &&
+            node.isEnabled &&
+            !rect.isEmpty
+    } catch (throwable: Throwable) {
+        false
+    }
+
+    private fun safeScrollForward(node: AccessibilityNodeInfo): Boolean = try {
+        node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    } catch (throwable: Throwable) {
+        false
+    }
+
+    private fun isRunning(generation: Long): Boolean =
+        AutomationController.isGenerationCurrent(generation) &&
+            AutomationController.status.value == AutomationStatus.RUNNING
+
+    private enum class ChangeOutcome { CHANGED, UNCHANGED, STOPPED, COMMENTS_OPEN }
+
+    private companion object {
+        const val PAUSE_POLL_MS = 50L
     }
 }

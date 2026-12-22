@@ -22,34 +22,88 @@ object ReelsDetector {
     private const val MAX_CONTEXT_NODES = 400
     private const val MIN_GRID_TILES = 3
     private const val MIN_TILE_PX = 32
+    private const val MIN_FEED_NAV_LABELS = 2
+    private const val RAIL_RIGHT_FRACTION = 0.60f
+    private const val REEL_HEADER_TOP_FRACTION = 0.25f
 
     // ---------------------------------------------------------------- context
 
-    /** True only when the current window looks like the Facebook Reels viewer. */
+    /**
+     * True only when the current window looks like the Facebook Reels viewer.
+     *
+     * The viewer is identified with several independent signals instead of a
+     * single view id / content description:
+     *  - a Reels context label (view id, chrome description or top header),
+     *  - both the Like and Comment controls being visible,
+     *  - and a vertical action rail on the right edge (Like above Comment).
+     *
+     * Feed chrome (bottom navigation / feed composer) always rejects the
+     * screen, and a missing scrollable node no longer rejects a Reels screen:
+     * Facebook frequently exposes Reels through a pager whose accessibility
+     * node is not marked scrollable.
+     */
     fun isFacebookReels(root: AccessibilityNodeInfo?): Boolean {
         root ?: return false
-        if (root.packageName?.toString() != FACEBOOK_PACKAGE) return false
+        if (!isFacebookWindow(root)) return false
 
-        val container = findScrollable(root) ?: return false
+        val rootRect = Rect().also { root.getBoundsInScreen(it) }
+        val rootHeight = max(1, rootRect.height())
+
         var reelSignal = false
-        var interactionSignal = false
+        var feedComposerSignal = false
+        val feedNavLabels = mutableSetOf<String>()
+        val likeRects = mutableListOf<Rect>()
+        val commentRects = mutableListOf<Rect>()
 
-        walk(container, limit = MAX_CONTEXT_NODES) { node ->
+        walk(root, limit = MAX_CONTEXT_NODES) { node ->
+            if (!node.isVisibleToUser) return@walk
             val id = node.viewIdResourceName?.lowercase(Locale.ROOT).orEmpty()
-            val description = node.contentDescription?.toString()?.lowercase(Locale.ROOT).orEmpty()
-            val text = node.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
+            val description = descriptionOf(node)
+            val text = node.text?.toString()?.lowercase(Locale.ROOT)?.trim().orEmpty()
+            val bounds = Rect().also { node.getBoundsInScreen(it) }
 
             if (id.contains("reel") || id.contains("clips") ||
-                description == "reel" || description == "reels" ||
-                text == "reel" || text == "reels"
+                matchesReelDescription(description) ||
+                isReelHeaderText(text, bounds, rootRect, rootHeight)
             ) {
                 reelSignal = true
             }
-            if (matchesLikeLabel(description) || matchesCommentLabel(description)) {
-                interactionSignal = true
+
+            val clickable = clickableSelfOrAncestor(node)
+            if (clickable != null) {
+                val clickableRect = Rect().also { clickable.getBoundsInScreen(it) }
+                if (!clickableRect.isEmpty) {
+                    when {
+                        matchesLikeLabel(description) -> likeRects += clickableRect
+                        matchesCommentLabel(description) -> commentRects += clickableRect
+                    }
+                }
+                if (matchesFeedNavLabel(text) || matchesFeedNavLabel(description)) {
+                    feedNavLabels += feedNavKey(text.ifEmpty { description })
+                }
+                if (matchesFeedComposerLabel(text) || matchesFeedComposerLabel(description)) {
+                    feedComposerSignal = true
+                }
             }
         }
-        return reelSignal && interactionSignal
+
+        if (likeRects.isEmpty() || commentRects.isEmpty()) return false
+
+        // Feed composer is never part of the full-screen Reels viewer.
+        if (feedComposerSignal) return false
+
+        val hasVerticalRail = hasVerticalActionRail(likeRects, commentRects, rootRect)
+        if (hasVerticalRail) {
+            // Strongest structural signal: right-edge vertical action rail.
+            // It wins even if Facebook keeps the bottom navigation visible.
+            return true
+        }
+
+        // Without the rail, require a Reels label and explicit absence of feed
+        // chrome / horizontal post action rows.
+        if (feedNavLabels.size >= MIN_FEED_NAV_LABELS) return false
+        if (hasHorizontalActionRow(likeRects, commentRects, rootRect)) return false
+        return reelSignal
     }
 
     // ------------------------------------------------------------- fingerprint
@@ -309,6 +363,94 @@ object ReelsDetector {
         return description == "comment" || description == "komentar" ||
             description.startsWith("comment ") || description.startsWith("comment,") ||
             description.startsWith("komentar ") || description.startsWith("komentar,")
+    }
+
+    private fun matchesReelDescription(description: String): Boolean {
+        if (description.isEmpty()) return false
+        return description == "reel" || description == "reels" ||
+            description.startsWith("reel ") || description.startsWith("reel,") ||
+            description.startsWith("reels ") || description.startsWith("reels,") ||
+            description.startsWith("reel by ") || description.startsWith("reels by ")
+    }
+
+    private fun isReelHeaderText(
+        text: String,
+        bounds: Rect,
+        rootRect: Rect,
+        rootHeight: Int,
+    ): Boolean {
+        if (text != "reel" && text != "reels") return false
+        val headerLimit = rootRect.top + (rootHeight * REEL_HEADER_TOP_FRACTION).toInt()
+        return bounds.centerY() <= headerLimit
+    }
+
+    private fun matchesFeedNavLabel(label: String): Boolean {
+        if (label.isEmpty()) return false
+        val head = label.substringBefore(',').trim()
+        return head == "home" || head == "beranda" ||
+            head == "friends" || head == "teman" ||
+            head == "notifications" || head == "notifikasi" ||
+            head == "menu" || head == "profil" || head == "profile"
+    }
+
+    private fun feedNavKey(label: String): String {
+        val head = label.substringBefore(',').trim()
+        return when (head) {
+            "beranda" -> "home"
+            "teman" -> "friends"
+            "notifikasi" -> "notifications"
+            "profil" -> "profile"
+            else -> head
+        }
+    }
+
+    private fun matchesFeedComposerLabel(label: String): Boolean {
+        if (label.isEmpty()) return false
+        return label.contains("what's on your mind") ||
+            label.contains("apa yang anda pikirkan") ||
+            label == "create post" || label == "buat postingan"
+    }
+
+    /**
+     * Reels place Like and Comment vertically along the right edge, while a
+     * feed post places them next to each other in a horizontal action row.
+     */
+    private fun hasVerticalActionRail(
+        likeRects: List<Rect>,
+        commentRects: List<Rect>,
+        rootRect: Rect,
+    ): Boolean {
+        val width = rootRect.width().toFloat()
+        val height = rootRect.height().toFloat()
+        if (width <= 0f) return false
+        val rightEdge = rootRect.left + width * RAIL_RIGHT_FRACTION
+        val minVerticalGap = max(24f, height * 0.02f)
+        for (like in likeRects) {
+            if (like.centerX() < rightEdge) continue
+            for (comment in commentRects) {
+                if (comment.centerX() < rightEdge) continue
+                val dx = abs(like.centerX() - comment.centerX()).toFloat()
+                val dy = abs(like.centerY() - comment.centerY()).toFloat()
+                if (dy >= minVerticalGap && dy > dx) return true
+            }
+        }
+        return false
+    }
+
+    private fun hasHorizontalActionRow(
+        likeRects: List<Rect>,
+        commentRects: List<Rect>,
+        rootRect: Rect,
+    ): Boolean {
+        val minHorizontalGap = max(24f, rootRect.width() * 0.03f)
+        for (like in likeRects) {
+            for (comment in commentRects) {
+                val dx = abs(like.centerX() - comment.centerX()).toFloat()
+                val dy = abs(like.centerY() - comment.centerY()).toFloat()
+                if (dx >= minHorizontalGap && dx > dy) return true
+            }
+        }
+        return false
     }
 
     private fun matchesSendLabel(description: String): Boolean {
