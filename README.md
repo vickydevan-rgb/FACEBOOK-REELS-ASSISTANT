@@ -27,7 +27,8 @@ Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali penggun
 | Lampiran gambar pada komentar (best effort) | Diimplementasikan, belum dapat diuji di Facebook asli |
 | Kontrol START / PAUSE / STOP | Diimplementasikan + unit test + UI test |
 | Counter Reel / Like / Komentar | Diimplementasikan + UI test |
-| Accessibility Service khusus Facebook Reels | Dikonfigurasi untuk `com.facebook.katana`; aktivasi di perangkat belum diuji |
+| Accessibility Service khusus Facebook Reels | Dikonfigurasi untuk `com.facebook.katana` (+ package Assistant untuk diagnostik foreground); aktivasi di perangkat belum diuji |
+| Diagnostik event aksesibilitas di Log Aktivitas | Diimplementasikan + unit test (throttling, active window, klasifikasi foreground) |
 
 ---
 
@@ -49,7 +50,10 @@ Accessibility Service. Seluruh tindakan otomatis berada di bawah kendali penggun
    emulator ARM64, sehingga instalasi dan perilaku terhadap aplikasi Facebook asli
    memerlukan pengujian manual.
 4. **Hanya Facebook Reels.**
-   Accessibility Service dibatasi ke package `com.facebook.katana`.
+   Otomatisasi hanya berjalan pada package `com.facebook.katana`. Service juga
+   menerima event dari package Assistant sendiri agar Log Aktivitas dapat
+   membedakan "Facebook foreground" dari "Assistant foreground"; tidak ada
+   aplikasi lain yang dipantau.
 5. **Tidak melewati mekanisme keamanan Facebook.**
    Tidak ada penyimpanan kredensial, tidak ada koneksi jaringan (aplikasi tidak memiliki
    izin INTERNET).
@@ -162,7 +166,9 @@ Aplikasi **tidak** memiliki izin INTERNET dan tidak menyimpan kredensial Faceboo
 
 ## Keamanan & desain kontrol
 
-- Accessibility Service dibatasi ke `com.facebook.katana` (`android:packageNames`).
+- Accessibility Service dibatasi ke `com.facebook.katana` dan package Assistant
+  sendiri (`android:packageNames`); setiap aksi tetap memverifikasi bahwa root
+  node berasal dari package Facebook.
 - Setiap aksi memeriksa bahwa root node berasal dari package Facebook.
 - Like: `LIKED` → tidak ada aksi; `UNKNOWN` → lewati; tidak pernah menekan tombol yang
   berstatus liked/unlike.
@@ -180,6 +186,7 @@ app/src/main/java/com/vickydevan/fbreelsassistant/
 ├── FbReelsApplication.kt            # komposisi repository
 ├── accessibility/
 │   ├── FacebookReelsAccessibilityService.kt
+│   ├── AccessibilityDiagnostics.kt  # event log, active window, foreground
 │   └── AccessibilityUtils.kt
 ├── automation/
 │   ├── AutomationController.kt      # state machine RUNNING/PAUSED/IDLE + counter
@@ -221,17 +228,26 @@ gradle :app:assembleRelease     → BUILD SUCCESSFUL
 gradle :app:lintDebug           → BUILD SUCCESSFUL (0 errors, 10 warnings)
 ```
 
-**46 test lulus** (0 gagal):
+**91 test lulus** (0 gagal):
 
+- `AccessibilityDiagnosticsTest` (11) – event type/package, active window tersedia
+  atau null, kegagalan membaca root, klasifikasi foreground, throttling event
+  berulang, dan service terputus.
+- `AccessibilityServiceConfigTest` (1, Robolectric) – event type, flag, package,
+  capability, dan notification timeout pada konfigurasi service.
+- `AccessibilityUtilsTest` (5) – status service dari Settings dan AccessibilityManager.
 - `AutomationControllerTest` (6) – transisi START/PAUSE/STOP, generation, counter.
+- `AutomationLogTest` (3) – StateFlow diperbarui, batas 50 baris, clear.
+- `ReelScrollerTest` (11) – scroll node/gesture, verifikasi perubahan Reel, STOP/PAUSE.
 - `ReelSignatureTest` (10) – fingerprint, Jaccard, riwayat, codec.
 - `LikeStateResolverTest` (7) – liked/unliked/unknown, label Indonesia/Inggris.
-- `TemplateCodecTest` (5) – JSON template, data rusak, duplikat.
-- `AppSettingsTest` (5) – validasi interval, default aman, parsing mode.
+- `ReelsDetectorTest` (13) – deteksi layar Reels dan elemen pendukung.
 - `ReelsDetectorLabelsTest` (5) – label tombol lampiran, konfirmasi picker, kotak
   gambar, pratinjau lampiran, dan penolakan label yang tidak relevan (avatar).
-- `MainActivityTest` (5, Robolectric) – panel kontrol, dialog aksesibilitas, switch,
-  statistik, dropdown template.
+- `TemplateCodecTest` (5) – JSON template, data rusak, duplikat.
+- `AppSettingsTest` (5) – validasi interval, default aman, parsing mode.
+- `MainActivityTest` (6, Robolectric) – panel kontrol, dialog aksesibilitas, switch,
+  statistik, dropdown template, dan rendering Log Aktivitas.
 - `TemplateManagerActivityTest` (3, Robolectric) – daftar template, empty state,
   tambah template lewat dialog.
 

@@ -6,6 +6,7 @@ import android.widget.TextView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.vickydevan.fbreelsassistant.automation.AutomationController
+import com.vickydevan.fbreelsassistant.automation.AutomationLog
 import com.vickydevan.fbreelsassistant.automation.AutomationStatus
 import com.vickydevan.fbreelsassistant.data.CommentTemplateRepository
 import com.vickydevan.fbreelsassistant.data.SettingsRepository
@@ -38,6 +39,7 @@ class MainActivityTest {
     @Before
     fun setUp() {
         AutomationController.resetForTesting()
+        AutomationLog.clear()
         controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         activity = controller.get()
         idle()
@@ -50,6 +52,7 @@ class MainActivityTest {
     fun tearDown() {
         controller.pause().stop().destroy()
         AutomationController.resetForTesting()
+        AutomationLog.clear()
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
@@ -99,6 +102,15 @@ class MainActivityTest {
         assertEquals("2", activity.findViewById<TextView>(R.id.tvStatReels).text.toString())
         assertEquals("1", activity.findViewById<TextView>(R.id.tvStatLikes).text.toString())
         assertEquals("0", activity.findViewById<TextView>(R.id.tvStatComments).text.toString())
+    }
+
+    @Test
+    fun `activity log renders AutomationLog updates`() {
+        AutomationLog.info("Accessibility event diterima")
+        idle()
+
+        val logView = activity.findViewById<TextView>(R.id.tvLog)
+        assertTrue(logView.text.toString().contains("Accessibility event diterima"))
     }
 
     @Test
